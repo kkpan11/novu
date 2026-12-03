@@ -1,17 +1,22 @@
-import { Injectable, NotFoundException, Logger, BadRequestException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { AnalyticsService, AuditLogService, PinoLogger } from '@novu/application-generic';
 import { IntegrationEntity, IntegrationRepository } from '@novu/dal';
-import { CHANNELS_WITH_PRIMARY } from '@novu/shared';
-import { AnalyticsService, buildIntegrationKey, InvalidateCacheService } from '@novu/application-generic';
+import { AuditActionEnum, CHANNELS_WITH_PRIMARY } from '@novu/shared';
 
+import { assertIntegrationEnvironmentScope } from '../../utils/assert-integration-environment-scope';
+import { integrationAuditView, integrationResource, integrationSecretFields } from '../../utils/integration-audit';
 import { SetIntegrationAsPrimaryCommand } from './set-integration-as-primary.command';
 
 @Injectable()
 export class SetIntegrationAsPrimary {
   constructor(
-    private invalidateCache: InvalidateCacheService,
     private integrationRepository: IntegrationRepository,
-    private analyticsService: AnalyticsService
-  ) {}
+    private analyticsService: AnalyticsService,
+    private logger: PinoLogger,
+    private auditLogService: AuditLogService
+  ) {
+    this.logger.setContext(this.constructor.name);
+  }
 
   private async updatePrimaryFlag({ existingIntegration }: { existingIntegration: IntegrationEntity }) {
     await this.integrationRepository.update(
@@ -40,13 +45,14 @@ export class SetIntegrationAsPrimary {
           active: true,
           primary: true,
           conditions: [],
+          rules: null,
         },
       }
     );
   }
 
   async execute(command: SetIntegrationAsPrimaryCommand): Promise<IntegrationEntity> {
-    Logger.verbose('Executing Set Integration As Primary Usecase');
+    this.logger.trace('Executing Set Integration As Primary Usecase');
 
     const existingIntegration = await this.integrationRepository.findOne({
       _id: command.integrationId,
@@ -56,8 +62,15 @@ export class SetIntegrationAsPrimary {
       throw new NotFoundException(`Integration with id ${command.integrationId} not found`);
     }
 
-    if (!CHANNELS_WITH_PRIMARY.includes(existingIntegration.channel)) {
-      throw new BadRequestException(`Channel ${existingIntegration.channel} does not support primary`);
+    assertIntegrationEnvironmentScope({
+      restrictToUserEnvironment: command.restrictToUserEnvironment,
+      userEnvironmentId: command.environmentId,
+      integrationEnvironmentId: existingIntegration._environmentId,
+      action: 'set as primary',
+    });
+
+    if (!existingIntegration.channel || !CHANNELS_WITH_PRIMARY.includes(existingIntegration.channel)) {
+      throw new BadRequestException(`Channel ${existingIntegration.channel ?? 'unknown'} does not support primary`);
     }
 
     const { _organizationId, _environmentId, channel, providerId } = existingIntegration;
@@ -72,13 +85,28 @@ export class SetIntegrationAsPrimary {
       _environmentId,
     });
 
-    await this.invalidateCache.invalidateQuery({
-      key: buildIntegrationKey().invalidate({
-        _organizationId,
-      }),
-    });
-
     await this.updatePrimaryFlag({ existingIntegration });
+
+    // Recorded once it's primary, so a priority update below that fails can't hide it; priorities aren't compared.
+    await this.auditLogService.record(_organizationId, async () => {
+      const primaryIntegration = await this.integrationRepository.findOne({
+        _id: existingIntegration._id,
+        _organizationId,
+        _environmentId,
+      });
+
+      return primaryIntegration
+        ? {
+            action: AuditActionEnum.INTEGRATION_PRIMARY_SET,
+            environmentId: _environmentId,
+            resource: integrationResource(primaryIntegration),
+            before: integrationAuditView(existingIntegration),
+            after: integrationAuditView(primaryIntegration),
+            secretFields: integrationSecretFields(providerId),
+            details: { providerId, channel },
+          }
+        : undefined;
+    });
 
     await this.integrationRepository.recalculatePriorityForAllActive({
       _id: existingIntegration._id,

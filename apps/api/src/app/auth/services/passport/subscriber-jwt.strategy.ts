@@ -1,19 +1,26 @@
-import { ExtractJwt, Strategy } from 'passport-jwt';
-import { PassportStrategy } from '@nestjs/passport';
 import { Injectable, UnauthorizedException } from '@nestjs/common';
-import { ISubscriberJwt } from '@novu/shared';
-import { AuthService } from '@novu/application-generic';
+import { PassportStrategy } from '@nestjs/passport';
+import { SubscriberTokensRequirement } from '@novu/application-generic';
+import { ApiAuthSchemeEnum, ISubscriberJwt, SubscriberSessionAuthMethodEnum } from '@novu/shared';
+import { ExtractJwt, Strategy } from 'passport-jwt';
+import { SubscriberSession } from '../../../shared/framework/user.decorator';
+import { SubscriberTokenScopeEnum } from '../../../shared/services/novu-tokens.service';
+import { subscriberTokenRequiredForBearer } from '../../../shared/utils/subscriber-token-required.error';
+import { AuthService } from '../auth.service';
 
 @Injectable()
 export class JwtSubscriberStrategy extends PassportStrategy(Strategy, 'subscriberJwt') {
-  constructor(private readonly authService: AuthService) {
+  constructor(
+    private readonly authService: AuthService,
+    private readonly subscriberTokensRequirement: SubscriberTokensRequirement
+  ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       secretOrKey: process.env.JWT_SECRET,
     });
   }
 
-  async validate(payload: ISubscriberJwt) {
+  async validate(payload: ISubscriberJwt): Promise<SubscriberSession> {
     const subscriber = await this.authService.validateSubscriber(payload);
 
     if (!subscriber) {
@@ -24,6 +31,31 @@ export class JwtSubscriberStrategy extends PassportStrategy(Strategy, 'subscribe
       throw new UnauthorizedException();
     }
 
-    return subscriber;
+    if (
+      await this.subscriberTokensRequirement.refusesSession({
+        authMethod: payload.authMethod,
+        organizationId: subscriber._organizationId,
+        environmentId: subscriber._environmentId,
+      })
+    ) {
+      throw subscriberTokenRequiredForBearer();
+    }
+
+    /*
+     * TODO: Create a unified session interface for both users and subscribers to eliminate property naming inconsistencies (e.g., _environmentId vs environmentId)
+     * for user we have UserSessionData, we need to create SubscriberSessionData
+     */
+    return {
+      ...subscriber,
+      organizationId: subscriber._organizationId,
+      environmentId: subscriber._environmentId,
+      contextKeys: payload.contextKeys,
+      scheme: ApiAuthSchemeEnum.BEARER,
+      authMethod: payload.authMethod,
+      scope:
+        payload.authMethod === SubscriberSessionAuthMethodEnum.TOKEN
+          ? (payload.scope as SubscriberTokenScopeEnum[] | undefined)
+          : undefined,
+    };
   }
 }
