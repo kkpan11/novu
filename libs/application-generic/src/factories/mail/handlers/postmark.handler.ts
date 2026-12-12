@@ -1,15 +1,16 @@
-import { ChannelTypeEnum, ICredentials } from '@novu/shared';
 import { PostmarkEmailProvider } from '@novu/providers';
-import { BaseHandler } from './base.handler';
+import { ChannelTypeEnum, EmailProviderIdEnum, IConfigurations, ICredentials } from '@novu/shared';
+import { BaseEmailHandler } from './base.handler';
 
-export class PostmarkHandler extends BaseHandler {
+export class PostmarkHandler extends BaseEmailHandler {
   constructor() {
-    super('postmark', ChannelTypeEnum.EMAIL);
+    super(EmailProviderIdEnum.Postmark, ChannelTypeEnum.EMAIL);
   }
-  buildProvider(credentials: ICredentials, from?: string) {
-    const config: { apiKey: string; from: string } = {
+  buildProvider(credentials: ICredentials & IConfigurations, from?: string) {
+    const config: { apiKey: string; from: string; webhookSecret?: string } = {
       from: from as string,
       apiKey: credentials.apiKey as string,
+      webhookSecret: credentials.inboundWebhookSigningKey,
     };
 
     this.provider = new PostmarkEmailProvider(config);

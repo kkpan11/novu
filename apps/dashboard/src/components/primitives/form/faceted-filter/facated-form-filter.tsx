@@ -1,0 +1,247 @@
+import { PlusCircle } from 'lucide-react';
+import * as React from 'react';
+import { cn } from '../../../../utils/ui';
+import { Button } from '../../button';
+import { Popover, PopoverContent, PopoverTrigger } from '../../popover';
+import { FilterBadge } from './components/filter-badge';
+import { MultiFilterContent } from './components/multi-filter-content';
+import { SingleFilterContent } from './components/single-filter-content';
+import { TextFilterContent } from './components/text-filter-content';
+import { STYLES } from './styles';
+import { FacetedFilterProps } from './types';
+
+export function FacetedFormFilter({
+  title,
+  type = 'multi',
+  size = 'default',
+  options = [],
+  selected = [],
+  onSelect,
+  value = '',
+  onChange,
+  placeholder,
+  open,
+  onOpenChange,
+  icon: Icon,
+  hideTitle = false,
+  hidePlusIcon = false,
+  hideSearch = false,
+  hideClear = false,
+  className,
+  trailingNode,
+  disabled,
+  searchQuery: controlledSearchQuery,
+  onSearchQueryChange,
+  isLoading = false,
+  loadError,
+  optionLabelClassName,
+}: FacetedFilterProps) {
+  const [internalSearchQuery, setInternalSearchQuery] = React.useState('');
+  const [internalOpen, setInternalOpen] = React.useState(false);
+  const isOpen = open ?? internalOpen;
+  // What is typed shows at once: `value` can come back later, such as from the URL, and would drop keys typed meanwhile.
+  const [draftValue, setDraftValue] = React.useState(value);
+  const inputRef = React.useRef<HTMLInputElement | null>(null);
+  const [contentRef, contentMinWidth] = useWidestWidth();
+
+  const isSearchControlled = controlledSearchQuery !== undefined && onSearchQueryChange !== undefined;
+  const searchQuery = isSearchControlled ? controlledSearchQuery : internalSearchQuery;
+  const setSearchQuery = isSearchControlled ? onSearchQueryChange : setInternalSearchQuery;
+
+  const selectedValues = React.useMemo(() => new Set(selected), [selected]);
+  const currentValue = React.useMemo(() => value, [value]);
+  const sizes = STYLES.size[size];
+
+  const filteredOptions = React.useMemo(() => {
+    if (!searchQuery) return options;
+    return options.filter((option) => option.label.toLowerCase().includes(searchQuery.toLowerCase()));
+  }, [options, searchQuery]);
+
+  React.useEffect(() => {
+    if (open && inputRef.current) {
+      inputRef.current.focus();
+    }
+  }, [open]);
+
+  React.useEffect(() => {
+    if (!isOpen) {
+      setDraftValue(value);
+    }
+  }, [isOpen, value]);
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    setInternalOpen(nextOpen);
+    onOpenChange?.(nextOpen);
+  };
+
+  const handleSelect = (selectedValue: string) => {
+    if (type === 'single') {
+      onSelect?.([selectedValue]);
+      return;
+    }
+
+    const newSelectedValues = new Set(selectedValues);
+
+    if (newSelectedValues.has(selectedValue)) {
+      newSelectedValues.delete(selectedValue);
+    } else {
+      newSelectedValues.add(selectedValue);
+    }
+
+    onSelect?.(Array.from(newSelectedValues));
+  };
+
+  const handleClear = () => {
+    if (type === 'text') {
+      setDraftValue('');
+      onChange?.('');
+    } else {
+      onSelect?.([]);
+    }
+
+    setSearchQuery('');
+  };
+
+  const renderTriggerContent = () => {
+    if (type === 'text' && currentValue) {
+      return <FilterBadge content={currentValue} size={size} />;
+    }
+
+    if (selectedValues.size === 0) return null;
+
+    const selectedCount = selectedValues.size;
+    const selectedItems = options.filter((option) => selectedValues.has(option.value));
+
+    return (
+      <>
+        <div className="lg:hidden">
+          <FilterBadge content={selectedCount} size={size} />
+        </div>
+        <div className="hidden space-x-1 lg:flex">
+          {selectedCount > 2 && type === 'multi' ? (
+            <FilterBadge content={`${selectedCount} selected`} size={size} />
+          ) : (
+            selectedItems.map((option) => <FilterBadge key={option.value} content={option.label} size={size} />)
+          )}
+        </div>
+      </>
+    );
+  };
+
+  const isEmpty = type === 'text' ? !currentValue : selectedValues.size === 0;
+
+  const shouldShowClear = React.useMemo(() => {
+    if (hideClear) return false;
+    if (type === 'text') return Boolean(currentValue);
+    if (type === 'multi' || type === 'single') return !isEmpty;
+
+    return false;
+  }, [hideClear, type, currentValue, isEmpty]);
+
+  const renderContent = () => {
+    const commonProps = {
+      inputRef,
+      title,
+      size,
+      onClear: handleClear,
+      hideSearch,
+      hideClear: !shouldShowClear,
+    };
+
+    if (type === 'text') {
+      return (
+        <TextFilterContent
+          {...commonProps}
+          value={draftValue}
+          onChange={(e) => {
+            setDraftValue(e.target.value);
+            onChange?.(e.target.value);
+          }}
+          placeholder={placeholder}
+        />
+      );
+    }
+
+    const filterProps = {
+      ...commonProps,
+      options: filteredOptions,
+      selectedValues,
+      onSelect: handleSelect,
+      searchQuery,
+      onSearchChange: (value: string) => setSearchQuery(value),
+      isLoading,
+      loadError,
+      optionLabelClassName,
+    };
+
+    return type === 'single' ? <SingleFilterContent {...filterProps} /> : <MultiFilterContent {...filterProps} />;
+  };
+
+  return (
+    <Popover open={open} onOpenChange={handleOpenChange}>
+      <PopoverTrigger asChild>
+        <Button
+          variant="secondary"
+          mode="outline"
+          size="sm"
+          className={cn(
+            'h-10 border-neutral-300 bg-white px-3 text-neutral-600',
+            'hover:border-neutral-300 hover:bg-neutral-50/30 hover:text-neutral-700',
+            'rounded-lg border-neutral-200 ring-0 ring-offset-0 transition-colors duration-200 ease-out',
+            sizes.trigger,
+            isEmpty && 'border border-dashed px-1.5 hover:border-neutral-300',
+            !isEmpty && 'border bg-white',
+            className
+          )}
+          disabled={disabled}
+        >
+          <div className="flex items-center gap-1">
+            {Icon && <Icon className="h-4 w-4 text-neutral-600" />}
+            {isEmpty && !hidePlusIcon && <PlusCircle className="h-4 w-4 text-neutral-300" />}
+            {(isEmpty || !hideTitle) && (
+              <span className={cn('text-xs font-normal', isEmpty ? 'text-neutral-400' : 'text-neutral-600')}>
+                {title}
+              </span>
+            )}
+            {!isEmpty && renderTriggerContent()}
+            {trailingNode}
+          </div>
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        ref={contentRef}
+        className="min-w-[245px] p-0"
+        style={{ minWidth: contentMinWidth }}
+        align="start"
+      >
+        {renderContent()}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/**
+ * The widest the popover has been since it opened, so a search that narrows its options doesn't make it jump. Its
+ * content mounts after the popover opens, so the ref reports it.
+ */
+function useWidestWidth(): [(element: HTMLElement | null) => void, number | undefined] {
+  const [element, setElement] = React.useState<HTMLElement | null>(null);
+  const [width, setWidth] = React.useState<number>();
+
+  React.useLayoutEffect(() => {
+    setWidth(undefined);
+
+    if (!element) return;
+
+    const observer = new ResizeObserver(() => {
+      setWidth((widest) => Math.max(widest ?? 0, element.offsetWidth));
+    });
+    observer.observe(element);
+
+    return () => observer.disconnect();
+  }, [element]);
+
+  return [setElement, width];
+}
+
+export * from './types';

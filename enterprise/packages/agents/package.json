@@ -1,0 +1,44 @@
+{
+  "name": "@novu/ee-agents",
+  "version": "2.0.4",
+  "private": true,
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "node ./check-ee.mjs",
+    "build:esm": "node_modules/.bin/tsc -p tsconfig.json",
+    "build:watch": "node_modules/.bin/tsc -w -p tsconfig.json",
+    "check": "biome check .",
+    "check:fix": "biome check --write .",
+    "lint": "echo 'skip lint in the ci'",
+    "test": "echo 'skip test in the ci'",
+    "test-ee": "cross-env NEW_RELIC_ENABLED=false NODE_ENV=test mocha --timeout 10000 --require @novu/testing/swc-register --exit 'src/**/*.spec.ts'"
+  },
+  "dependencies": {
+    "@langchain/core": "^1.1.44",
+    "@novu/application-generic": "workspace:*",
+    "@novu/dal": "workspace:*",
+    "@novu/ee-ai": "workspace:*",
+    "@novu/ee-auth": "workspace:*",
+    "@novu/framework": "workspace:*",
+    "@novu/shared": "workspace:*",
+    "@sentry/node": "^10.63.0",
+    "langchain": "^1.2.16"
+  },
+  "devDependencies": {
+    "@nestjs/testing": "11.1.27",
+    "@novu/testing": "workspace:*",
+    "@types/chai": "^4.2.11",
+    "@types/mocha": "^10.0.8",
+    "@types/node": "^24.0.0",
+    "@types/sinon": "^9.0.0",
+    "chai": "^4.2.0",
+    "mocha": "^11.7.6",
+    "rxjs": "7.8.2",
+    "sinon": "^9.2.4",
+    "typescript": "6.0.3"
+  },
+  "peerDependencies": {
+    "@nestjs/common": "11.1.27",
+    "@nestjs/core": "11.1.27"
+  }
+}

@@ -1,0 +1,425 @@
+---
+title: 'How to personalize notification contents in Novu'
+sidebarTitle: 'Personalize Content'
+description: 'Personalize notification content in Novu using template variables, context data, conditional logic, and LiquidJS filters across channel template editors.'
+---
+
+You can personalize notification content across all channel template editors using variables, conditional logic, and data available during workflow execution.
+
+Use personalization to include subscriber details, event-specific information, organization branding, workflow metadata, or data from previous workflow steps in your notifications.
+
+## Template variables
+
+Template variables are placeholders that Novu replaces with actual values when rendering a notification during workflow execution.
+
+You can reference data from the workflow trigger payload, subscriber profile, workflow metadata, environment variables, contexts, and outputs from previous workflow steps.
+
+To insert a variable into a notification template, enclose the variable name in double curly braces:
+
+```liquid
+{{ variable_name }}
+```
+
+Use dot notation to access properties in nested objects:
+
+```liquid
+{{ variable_name.customer.name }}
+{{ variable_name.customer.email }}
+```
+
+You can render variables directly, format their values using LiquidJS filters, or reference them in conditional statements and loops.
+
+To format variable values from the template editor, see [Configure variables](#configure-variables).
+
+### Payload variables
+
+Payload variables represent event-specific data passed to a workflow when it is triggered. The workflow's payload schema defines the fields and data types available to its steps.
+
+Access payload variables using the `payload` namespace:
+
+```liquid
+{{ payload.propertyName }}
+```
+
+For example, consider a workflow with a payload schema that defines the following properties:
+
+```json
+{
+  "orderId": "string",
+  "amount": "number",
+  "currency": "string"
+}
+```
+
+You can reference these properties in your notification templates:
+
+```liquid
+Order {{ payload.orderId }} totaling {{ payload.amount }} {{ payload.currency }} has been confirmed.
+```
+
+Define payload variables in the workflow's payload schema to maintain a consistent set of fields across notification templates, step conditions, and action configurations.
+
+For information about defining and validating payload data, see [Payload schema](/platform/workflow/configure-workflow#payload-schema).
+
+### Subscriber variables
+
+Subscriber variables contain information about the recipient of a notification. Use them to personalize content based on the subscriber's profile and custom attributes.
+
+Access subscriber variables using the `subscriber` namespace:
+
+```liquid
+{{ subscriber.propertyName }}
+```
+
+You can reference both standard subscriber fields and custom attributes.
+
+Standard fields include `subscriber.firstName`, `subscriber.lastName`, and `subscriber.email`. Novu stores custom attributes in the subscriber's `data` object. Access these attributes using `subscriber.data.*`.
+
+For example, personalize a subscription upgrade notification using the subscriber's first name and subscription plan:
+
+```liquid
+Hi {{ subscriber.firstName }},
+
+You've been upgraded to the {{ subscriber.data.plan }} plan.
+
+Thanks,
+The Novu Team
+```
+
+For more information about standard fields and custom attributes, see [Subscriber metadata and profile structure](/platform/concepts/subscribers#subscriber-metadata-and-profile-structure).
+
+### Workflow variables
+
+Workflow variables contain metadata associated with the workflow being executed.
+
+Available workflow metadata includes:
+
+- Severity
+- Tags
+- Name
+- Description
+- Workflow identifier
+
+Access workflow variables using the `workflow` namespace.
+
+For example, include the workflow's severity in an email template:
+
+```html
+<p>
+  This is a <strong>{{ workflow.severity }}</strong> priority message
+  regarding your account.
+</p>
+```
+
+### Environment variables
+
+Environment variables contain values shared across workflows within the same Novu environment.
+
+Access environment variables using the `env` namespace:
+
+```liquid
+{{ env.MY_API_BASE_URL }}
+```
+
+For information about creating and managing environment variables, see [Environment variables](/platform/developer/environment-variables).
+
+### Digest variables
+
+Digest variables contain data produced by a Digest step. Use them to summarize, list, or otherwise represent multiple events collected during a digest window.
+
+Access digest variables using the `steps` namespace and the corresponding Digest step identifier.
+
+<Note>
+  Digest variables are available only in steps that follow the corresponding Digest step.
+</Note>
+
+There are two categories of digest variables:
+
+- **Digest step variables:** Raw values produced by the Digest step.
+- **Digest template helpers:** Preformatted values generated using digest step variables and LiquidJS filters.
+
+#### Digest step variables
+
+Digest step variables contain the underlying data collected during the digest window.
+
+- **`steps.digest-step.events`:** An array containing all events collected by the Digest step. Each item represents a digested event, including the payload passed when the workflow was triggered.
+
+  ```liquid
+  {{ steps.digest-step.events }}
+  ```
+
+  You can iterate over the array to generate lists of events, such as comment summaries or blog post digests, or transform its values using [LiquidJS filters](https://liquidjs.com/filters/overview.html).
+
+- **`steps.digest-step.eventCount`:** The total number of events collected during the digest window.
+
+  ```liquid
+  {{ steps.digest-step.eventCount }}
+  ```
+
+  This variable contains an integer. You can display the value directly or use a filter such as `pluralize` to generate a grammatically correct summary.
+
+In these examples, `digest-step` represents the identifier of the Digest step. Use the identifier of the corresponding step in your workflow.
+
+#### Digest template helpers
+
+Digest template helpers combine digest step variables with LiquidJS filters to simplify common notification formatting tasks.
+
+- **`steps.digest-step.countSummary`:** Returns a human-readable summary of the number of digested events, with pluralization.
+
+  This helper combines `steps.digest-step.eventCount` with the `pluralize` filter. When you insert the helper into a template, Novu adds logic equivalent to:
+
+  ```liquid
+  {{ steps.digest-step.eventCount | pluralize: 'notification' }}
+  ```
+
+  For example, if the Digest step collects five events, the output is:
+
+  ```text
+  5 notifications
+  ```
+
+  Use this helper to display an event count without implementing pluralization logic in your template.
+
+- **`steps.digest-step.sentenceSummary`:** Returns a formatted list of values extracted from the digested events, such as subscriber names.
+
+  This helper combines `steps.digest-step.events` with the `toSentence` filter. When you insert the helper into a template, Novu adds logic equivalent to:
+
+  ```liquid
+  {{ steps.digest-step.events | toSentence: 'payload.name', 3, 'others' }}
+  ```
+
+  You can configure the following arguments for the `toSentence` filter from the template editor:
+
+  - The property path to extract from each event, such as `payload.name`. This argument is required.
+  - The number of items to display before summarizing the remaining items.
+  - The label for the remaining items, such as `others`.
+
+  For example, a sentence summary can produce output such as:
+
+  ```text
+  Maya, Jordan, and 5 others
+  ```
+
+### Context variables
+
+Context variables contain data associated with a context included in a workflow trigger.
+
+Use [contexts](/platform/concepts/contexts) to store reusable information associated with organizations, workspaces, applications, or other entities in your product.
+
+Unlike payload data, which represents an individual event, context data persists across workflow executions. You can reference the same context metadata from multiple workflows without including it in every trigger payload.
+
+Access context variables using the `context` namespace:
+
+```liquid
+{{ context.contextType.id }}
+{{ context.contextType.data.propertyName }}
+```
+
+Replace `contextType` with the context type used in your workflow trigger, such as `tenant` or `app`.
+
+For example, to reference the name of an organization stored in a tenant context:
+
+```liquid
+{{ context.tenant.data.name }}
+```
+
+Common uses for context variables include:
+
+- Organization names, logos, and support contact details.
+- Application-specific configuration and URLs.
+- Tenant-specific branding and notification content.
+- Organization-level subscription plans and settings.
+
+To reference a context's stored metadata in a notification template, include the corresponding context in the workflow trigger.
+
+#### Personalize notification branding per tenant
+
+In multi-tenant applications, customers might require notifications that reflect their organization's visual identity and contact information.
+
+Store branding information in the tenant context and reference its properties in a shared notification template.
+
+For example, consider an application that sends booking confirmation notifications on behalf of multiple businesses. Each business has its own name, logo, and support email address.
+
+The following workflow trigger creates or updates the tenant context with the business's branding information:
+
+```ts
+await novu.trigger({
+  workflowId: "booking-confirmed",
+  to: {
+    subscriberId: "user-123",
+  },
+  payload: {
+    bookingReference: "BK-1024",
+  },
+  context: {
+    tenant: {
+      id: "harbor-hotel",
+      data: {
+        name: "Harbor Hotel",
+        logoUrl: "https://example.com/harbor-hotel/logo.png",
+        supportEmail: "support@example.com",
+      },
+    },
+  },
+});
+```
+
+Reference the tenant's branding information in the email subject:
+
+```liquid
+Your booking at {{ context.tenant.data.name }} is confirmed
+```
+
+In the HTML email editor, reference the tenant's logo, name, and support email address:
+
+```html
+<img
+  src="{{ context.tenant.data.logoUrl }}"
+  alt="{{ context.tenant.data.name }}"
+  width="120"
+/>
+
+<p>Hi {{ subscriber.firstName }},</p>
+
+<p>
+  Your booking at {{ context.tenant.data.name }} is confirmed.
+</p>
+
+<p>
+  Booking reference: {{ payload.bookingReference }}
+</p>
+
+<p>
+  If you have any questions, contact
+  <a href="mailto:{{ context.tenant.data.supportEmail }}">
+    {{ context.tenant.data.supportEmail }}
+  </a>.
+</p>
+```
+
+Replace the example logo URL and support email address with values from your application.
+
+This template combines three sources of data:
+
+| Variable namespace | Data source | Example |
+| --- | --- | --- |
+| `payload` | Data specific to the event | `payload.bookingReference` |
+| `subscriber` | Data associated with the recipient | `subscriber.firstName` |
+| `context` | Data associated with the organization | `context.tenant.data.name` |
+
+When you trigger the same workflow with a different tenant context, Novu renders the notification using that tenant's stored branding information.
+
+You can reuse the same workflow and notification template across tenants without maintaining a separate template for each customer.
+
+After storing the tenant's metadata, subsequent workflow triggers can reference the context by its ID:
+
+```ts
+await novu.trigger({
+  workflowId: "booking-confirmed",
+  to: {
+    subscriberId: "user-123",
+  },
+  payload: {
+    bookingReference: "BK-1025",
+  },
+  context: {
+    tenant: "harbor-hotel",
+  },
+});
+```
+
+Novu uses the metadata stored for the `harbor-hotel` context when rendering the notification.
+
+<Note>
+  Ensure that each context contains the metadata referenced in your notification templates. If a property is optional, use conditional rendering or a default value to handle missing data.
+</Note>
+
+For information about creating, updating, and referencing context data, see [Contexts](/platform/concepts/contexts).
+
+## Apply logic with LiquidJS
+
+All Novu channel template editors support [LiquidJS](https://liquidjs.com/index.html).
+
+Use LiquidJS to conditionally render content, iterate over arrays, and transform variable values within notification templates.
+
+<Note>
+  Autocomplete suggestions aren't available inside control statements such as `{% if %}` and `{% for %}`.
+</Note>
+
+### Conditional rendering
+
+Use LiquidJS conditional statements to control whether a section of notification content is displayed.
+
+For example, include information about priority support only for subscribers on the enterprise plan:
+
+```liquid
+{% if subscriber.data.plan == 'enterprise' %}
+  You have access to priority support.
+{% endif %}
+```
+
+You can also use conditional statements to check whether optional metadata exists before rendering content.
+
+For example, include an organization's support contact details only if the corresponding context contains a support email address:
+
+```liquid
+{% if context.tenant.data.supportEmail %}
+  For assistance, contact {{ context.tenant.data.supportEmail }}.
+{% endif %}
+```
+
+<Note>
+  When comparing string values in Liquid conditional statements, use single quotes (`'value'`). Double quotes (`"value"`) aren't supported in these comparisons in Novu's template editors.
+</Note>
+
+### Iteration and loops
+
+Use a `{% for %}` loop to iterate over an array. This is useful for rendering lists of items, events, or grouped data.
+
+For example, list the items included in an order:
+
+```liquid
+{% for item in payload.order.items %}
+  - {{ item.name }} ({{ item.price }})
+{% endfor %}
+```
+
+### Filters and transformations
+
+Use LiquidJS filters to transform variable values before rendering them.
+
+Apply filters using the pipe (`|`) character. You can chain multiple filters to perform a series of transformations.
+
+For example, convert a workspace name to uppercase:
+
+```liquid
+Your workspace {{ payload.workspaceName | upcase }} has been successfully created.
+```
+
+You can also use the `default` filter to provide a fallback value when a variable is missing or empty:
+
+```liquid
+Hi {{ subscriber.firstName | default: 'there' }},
+```
+
+For a list of available LiquidJS filters, see the [LiquidJS filter documentation](https://liquidjs.com/filters/overview.html).
+
+## Configure variables
+
+You can apply and configure LiquidJS filters directly from the variable configuration menu in the template editor.
+
+![Configure variable](/images/workflows/add-notification-content/personalize-content/configure-variable.png)
+
+After inserting a variable into the template editor, click the variable to open its configuration menu.
+
+<video autoPlay loop muted playsInline src="/images/workflows/add-notification-content/personalize-content/configure-variable.mp4" />
+
+From the configuration menu, you can:
+
+- Apply LiquidJS filters.
+- Configure filter arguments.
+- Reorder applied filters.
+
+The filter input provides suggestions for available filters. You can apply one or more filters to transform the variable's value before Novu renders the notification.
+
+Novu applies filters from top to bottom. The output of each filter becomes the input for the next filter. To change the execution order, drag and drop the filters within the configuration menu.

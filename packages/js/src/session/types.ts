@@ -1,5 +1,20 @@
-export type InitializeSessionArgs = {
+import { Context, DefaultSchedule, Subscriber } from '../types';
+
+export type KeylessInitializeSessionArgs = {} & { [K in string]?: never }; // empty object,disallows all unknown keys
+
+export type TokenInitializeSessionArgs = {
   applicationIdentifier: string;
-  subscriberId: string;
-  subscriberHash?: string;
+  defaultSchedule?: DefaultSchedule;
 };
+
+export type InitializeSessionArgs =
+  | KeylessInitializeSessionArgs
+  | TokenInitializeSessionArgs
+  | {
+      applicationIdentifier: string;
+      subscriber: Subscriber;
+      subscriberHash?: string;
+      contextHash?: string;
+      defaultSchedule?: DefaultSchedule;
+      context?: Context;
+    };

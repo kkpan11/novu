@@ -1,0 +1,352 @@
+import { createSignal, onCleanup, Show } from 'solid-js';
+import type { ConnectionMode } from '../../../channel-connections/types';
+import type { Context } from '../../../types';
+import { useChannelConnection } from '../../api/hooks/useChannelConnection';
+import { useNovu } from '../../context';
+import { createIdentitySwitchEffect } from '../../core/stores/events';
+import { useConnectContext } from '../../helpers/useConnectContext';
+import { useStyle } from '../../helpers/useStyle';
+import { CheckCircleFill } from '../../icons/CheckCircleFill';
+import { Loader } from '../../icons/Loader';
+import { SlackColored } from '../../icons/SlackColored';
+import type { ChannelConnectButtonAppearanceCallback } from '../../types';
+import { DEFAULT_SLACK_CONNECTION_IDENTIFIER } from '../constants';
+import { Button, Motion } from '../primitives';
+import { Tooltip } from '../primitives/Tooltip';
+import { IconRendererWrapper } from '../shared/IconRendererWrapper';
+import { MissingSharedContextHint } from '../shared/MissingSharedContextHint';
+
+export type SlackConnectButtonProps = {
+  integrationIdentifier: string;
+  connectionIdentifier?: string;
+  subscriberId?: string;
+  /**
+   * Ignored with a token source (`tokenEndpoint`/`getToken`), with a console warning: the token decides the
+   * context.
+   */
+  context?: Context;
+  /**
+   * HMAC-SHA256 of the canonicalized `context`, signed with the tenant environment
+   * secret key (the same "Inbox with context" signing). Required when connecting to
+   * a `restricted` agent and the current session did not already verify the context
+   * (e.g. cross-org distribution like the Novu-hosted copilot). Must be minted by an
+   * authenticated backend — never computed in the browser.
+   * Ignored with a token source (`tokenEndpoint`/`getToken`), with a console warning: the token's context is
+   * already verified.
+   */
+  contextHash?: string;
+  scope?: string[];
+  connectionMode?: ConnectionMode;
+  /**
+   * When true (default), after the workspace connection is created the OAuth
+   * flow also links the subscriber who clicked "Connect" as a personal Slack
+   * endpoint using the authed_user.id already returned by oauth.v2.access.
+   * Set to false to skip the user-linking step and only create the workspace
+   * connection. Raw API callers must pass true explicitly; this component
+   * defaults to true.
+   */
+  autoLinkUser?: boolean;
+  onConnectSuccess?: (connectionIdentifier: string) => void;
+  onConnectError?: (error: unknown) => void;
+  onDisconnectSuccess?: () => void;
+  onDisconnectError?: (error: unknown) => void;
+  connectLabel?: string;
+  connectedLabel?: string;
+};
+
+const POLL_INTERVAL_MS = 2500;
+const POLL_TIMEOUT_MS = 120_000;
+
+export const SlackConnectButton = (props: SlackConnectButtonProps) => {
+  const style = useStyle();
+  const novuAccessor = useNovu();
+  const {
+    identity,
+    connectionMode,
+    subscriberId,
+    connectionIdentifier,
+    context,
+    contextHash,
+    isMisconfigured,
+    isSigningIn,
+    ensureSignedIn,
+  } = useConnectContext('SlackConnectButton', props, {
+    defaultConnectionIdentifierPrefix: DEFAULT_SLACK_CONNECTION_IDENTIFIER,
+    onError: (error) => props.onConnectError?.(error),
+  });
+  const integrationIdentifier = () => props.integrationIdentifier;
+  const resolvedSubscriberId = () => (connectionMode() === 'subscriber' ? subscriberId() : undefined);
+
+  const { connection, loading, disconnect, mutate, generateConnectOAuthUrl } =
+    useChannelConnection(connectionIdentifier);
+
+  const [actionLoading, setActionLoading] = createSignal(false);
+  const isConnected = () => !!connection();
+  const isLoading = () => loading() || actionLoading();
+
+  const intervalIdRef: { current: ReturnType<typeof setInterval> | null } = { current: null };
+
+  const stopPolling = () => {
+    if (intervalIdRef.current !== null) {
+      clearInterval(intervalIdRef.current);
+      intervalIdRef.current = null;
+    }
+  };
+
+  onCleanup(stopPolling);
+
+  // A connect started by the user before a sign-out or a switch must not finish as the next one.
+  const begin = createIdentitySwitchEffect(novuAccessor, {
+    reset: () => {
+      stopPolling();
+      setActionLoading(false);
+    },
+    refetch: () => {},
+  });
+
+  const startPolling = (connId: string, isCurrent: () => boolean) => {
+    stopPolling();
+
+    const startedAt = Date.now();
+
+    intervalIdRef.current = setInterval(async () => {
+      try {
+        const response = await novuAccessor().channelConnections.get({
+          identifier: connId,
+        });
+        if (!isCurrent()) {
+          return;
+        }
+
+        if (response.data) {
+          stopPolling();
+          setActionLoading(false);
+          mutate(response.data);
+          props.onConnectSuccess?.(connId);
+
+          return;
+        }
+      } catch {
+        // ignore transient errors during polling
+      }
+
+      if (Date.now() - startedAt >= POLL_TIMEOUT_MS) {
+        stopPolling();
+        setActionLoading(false);
+        props.onConnectError?.(new Error('Slack OAuth timed out. Please try again.'));
+      }
+    }, POLL_INTERVAL_MS);
+  };
+
+  const handleDisconnect = async () => {
+    const identifier = connection()?.identifier;
+    if (!identifier) return;
+
+    const result = await disconnect(identifier);
+    if (result.error) {
+      props.onDisconnectError?.(result.error);
+    } else {
+      props.onDisconnectSuccess?.();
+    }
+  };
+
+  const handleConnect = async () => {
+    if (!ensureSignedIn()) return;
+    const connId = connectionIdentifier();
+    if (!connId) return;
+
+    setActionLoading(true);
+    const isCurrent = begin();
+
+    const mode = connectionMode();
+    const result = await generateConnectOAuthUrl({
+      integrationIdentifier: integrationIdentifier(),
+      connectionIdentifier: connId,
+      subscriberId: resolvedSubscriberId(),
+      context: context(),
+      contextHash: contextHash(),
+      scope: props.scope,
+      connectionMode: mode,
+      autoLinkUser: mode === 'subscriber' ? (props.autoLinkUser ?? true) : false,
+    });
+    if (!isCurrent()) {
+      return;
+    }
+
+    if (result.error) {
+      setActionLoading(false);
+      props.onConnectError?.(result.error);
+
+      return;
+    }
+
+    if (result.data?.url) {
+      window.open(result.data.url, '_blank', 'noopener,noreferrer');
+      startPolling(connId, isCurrent);
+    } else {
+      setActionLoading(false);
+      props.onConnectError?.(new Error('OAuth URL was not returned. Please try again.'));
+    }
+  };
+
+  const handleClick = () => (isConnected() ? handleDisconnect() : handleConnect());
+
+  const buttonContent = () => (
+    <span
+      class={style({
+        key: 'channelConnectButtonInner',
+        className: 'nt-relative nt-overflow-hidden nt-inline-flex nt-items-center nt-justify-center nt-gap-1',
+        context: { connected: isConnected() } satisfies Parameters<
+          ChannelConnectButtonAppearanceCallback['channelConnectButtonInner']
+        >[0],
+      })}
+    >
+      <Motion.span
+        initial={{ opacity: 1 }}
+        animate={{ opacity: actionLoading() ? 0 : 1 }}
+        transition={{ easing: 'ease-in-out', duration: 0.2 }}
+        class="nt-inline-flex nt-items-center nt-gap-1"
+      >
+        {isConnected() ? (
+          <IconRendererWrapper
+            iconKey="channelConnected"
+            class={style({
+              key: 'channelConnectButtonIcon',
+              className:
+                'nt-inline-flex nt-items-center nt-justify-center nt-size-4 nt-shrink-0 nt-rounded-full nt-bg-white nt-shadow-[0_1px_2px_0_rgba(10,13,20,0.03)]',
+              iconKey: 'channelConnected',
+              context: { connected: true } satisfies Parameters<
+                ChannelConnectButtonAppearanceCallback['channelConnectButtonIcon']
+              >[0],
+            })}
+            fallback={
+              <span
+                class={style({
+                  key: 'channelConnectButtonIcon',
+                  className:
+                    'nt-inline-flex nt-items-center nt-justify-center nt-size-4 nt-shrink-0 nt-rounded-full nt-bg-white nt-shadow-[0_1px_2px_0_rgba(10,13,20,0.03)]',
+                  iconKey: 'channelConnected',
+                  context: { connected: true } satisfies Parameters<
+                    ChannelConnectButtonAppearanceCallback['channelConnectButtonIcon']
+                  >[0],
+                })}
+              >
+                <CheckCircleFill class="nt-size-full" />
+              </span>
+            }
+          />
+        ) : (
+          <IconRendererWrapper
+            iconKey="channelConnect"
+            class={style({
+              key: 'channelConnectButtonIcon',
+              className: 'nt-size-4 nt-shrink-0',
+              iconKey: 'channelConnect',
+              context: { connected: false } satisfies Parameters<
+                ChannelConnectButtonAppearanceCallback['channelConnectButtonIcon']
+              >[0],
+            })}
+            fallback={
+              <SlackColored
+                class={style({
+                  key: 'channelConnectButtonIcon',
+                  className: 'nt-size-4 nt-shrink-0',
+                  iconKey: 'channelConnect',
+                  context: { connected: false } satisfies Parameters<
+                    ChannelConnectButtonAppearanceCallback['channelConnectButtonIcon']
+                  >[0],
+                })}
+              />
+            }
+          />
+        )}
+        <span
+          class={style({
+            key: 'channelConnectButtonLabel',
+            className: '[line-height:16px]',
+            context: { connected: isConnected() } satisfies Parameters<
+              ChannelConnectButtonAppearanceCallback['channelConnectButtonLabel']
+            >[0],
+          })}
+        >
+          {isConnected() ? (props.connectedLabel ?? 'Connected') : (props.connectLabel ?? 'Connect Slack')}
+        </span>
+      </Motion.span>
+      <Motion.span
+        initial={{ opacity: 0 }}
+        animate={{ opacity: actionLoading() ? 1 : 0 }}
+        transition={{ easing: 'ease-in-out', duration: 0.2 }}
+        class="nt-absolute nt-left-0 nt-inline-flex nt-items-center"
+      >
+        <Loader class="nt-text-foreground-alpha-600 nt-size-3.5 nt-animate-spin" />
+      </Motion.span>
+    </span>
+  );
+
+  return (
+    <Show
+      when={!loading() && !isSigningIn()}
+      fallback={<Loader class="nt-text-foreground-alpha-600 nt-size-4 nt-animate-spin" />}
+    >
+      <div
+        class={style({
+          key: 'channelConnectButtonContainer',
+          className: 'nt-flex nt-items-center nt-gap-2',
+          context: { connected: isConnected() } satisfies Parameters<
+            ChannelConnectButtonAppearanceCallback['channelConnectButtonContainer']
+          >[0],
+        })}
+      >
+        <Show
+          when={!isMisconfigured()}
+          fallback={
+            <Tooltip.Root>
+              <Tooltip.Trigger
+                asChild={(triggerProps) => (
+                  <Button
+                    class={style({
+                      key: 'channelConnectButton',
+                      className: 'nt-transition-[width] nt-duration-800 nt-will-change-[width] !nt-pointer-events-auto',
+                      context: { connected: false } satisfies Parameters<
+                        ChannelConnectButtonAppearanceCallback['channelConnectButton']
+                      >[0],
+                    })}
+                    variant="secondary"
+                    disabled={true}
+                    {...triggerProps}
+                  >
+                    {buttonContent()}
+                  </Button>
+                )}
+              />
+              <Tooltip.Content
+                class={style({
+                  key: 'channelConnectButtonMisconfiguredTooltip',
+                  className:
+                    'nt-bg-foreground nt-p-2 nt-shadow-tooltip nt-rounded-lg nt-text-background nt-text-xs nt-max-w-[220px]',
+                })}
+              >
+                <MissingSharedContextHint component="SlackConnectButton" kind={identity().kind} />
+              </Tooltip.Content>
+            </Tooltip.Root>
+          }
+        >
+          <Button
+            class={style({
+              key: 'channelConnectButton',
+              className: 'nt-transition-[width] nt-duration-800 nt-will-change-[width]',
+              context: { connected: isConnected() } satisfies Parameters<
+                ChannelConnectButtonAppearanceCallback['channelConnectButton']
+              >[0],
+            })}
+            variant="secondary"
+            onClick={handleClick}
+            disabled={isLoading()}
+          >
+            {buttonContent()}
+          </Button>
+        </Show>
+      </div>
+    </Show>
+  );
+};
