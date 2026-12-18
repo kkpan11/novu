@@ -1,9 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { IAttachmentOptionsExtended } from '@novu/stateless';
-
+import { Instrument } from '../../instrumentation';
 import { NonExistingFileError } from './non-existing-file.error';
 import { StorageService } from './storage.service';
-import { Instrument } from '../../instrumentation';
+
+const LOG_CONTEXT = 'StorageHelperService';
 
 @Injectable()
 export class StorageHelperService {
@@ -21,11 +22,7 @@ export class StorageHelperService {
 
     const promises = attachments.map(async (attachment) => {
       if (attachment.file) {
-        await this.storageService.uploadFile(
-          attachment.storagePath,
-          attachment.file,
-          attachment.mime
-        );
+        await this.storageService.uploadFile(attachment.storagePath, attachment.file, attachment.mime);
       }
     });
     await Promise.all(promises);
@@ -38,14 +35,13 @@ export class StorageHelperService {
 
     for (const attachment of attachments) {
       try {
-        attachment.file = await this.storageService.getFile(
-          attachment.storagePath
-        );
-      } catch (error: any) {
+        attachment.file = await this.storageService.getFile(attachment.storagePath);
+      } catch (error: unknown) {
         if (
           error instanceof NonExistingFileError ||
-          error.name === 'NonExistingFileError'
+          (error instanceof Error && error.name === 'NonExistingFileError')
         ) {
+          Logger.warn(`Attachment is missing from storage at ${attachment.storagePath}, it is sent empty`, LOG_CONTEXT);
           attachment.file = null;
         } else {
           throw error;

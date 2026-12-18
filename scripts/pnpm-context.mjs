@@ -5,17 +5,16 @@
  * I believe this is a bug, see https://github.com/pnpm/pnpm/issues/3726 for details.
  */
 
+import { parsePackageSelector, readProjects } from '@pnpm/filter-workspace-packages';
+import { promises as fs } from 'fs';
+import { globby } from 'globby';
 import meow from 'meow';
 import os from 'os';
 import { basename, dirname, join, relative, resolve } from 'path';
+import { Readable } from 'stream';
+import { pipeline } from 'stream/promises';
 import { create as createTar } from 'tar';
-import { globby } from 'globby';
-import { parsePackageSelector, readProjects } from '@pnpm/filter-workspace-packages';
-import { pipe as rawPipe } from 'mississippi';
-import { promises as fs } from 'fs';
-import { promisify } from 'util';
 
-const pipe = promisify(rawPipe);
 const SCRIPT_PATH = basename(process.argv[1]);
 
 const cli = meow(
@@ -89,7 +88,7 @@ async function main(cli) {
     if (cli.listFiles) {
       for await (const path of files) console.log(path);
     } else {
-      await pipe(createTar({ gzip: true, cwd: tmpdir }, files), process.stdout);
+      await pipeline(Readable.fromWeb(createTar({ gzip: true, cwd: tmpdir }, files)), process.stdout);
     }
   });
 }
@@ -142,13 +141,11 @@ async function getMetafilesFromPnpmSelector(selector, cwd, options = {}) {
         'package.json',
         'pnpm-lock.yaml',
         'pnpm-workspace.yaml',
+        'patches/**',
         'nx.json',
         'tsconfig.json',
-        'tsconfig.base.json',
         'tsconfig.build.json',
         '.npmrc',
-        'lerna.json',
-        '.npmrc-cloud',
       ],
       { cwd, dot: true, gitignore: true }
     ),

@@ -1,5 +1,6 @@
-import { IsDefined, IsString, IsOptional, IsBoolean } from 'class-validator';
 import { IEmailBlock, MessageTemplateContentType } from '@novu/shared';
+import { IsBoolean, IsDefined, IsOptional, IsString } from 'class-validator';
+import { IsEmailContent } from '../../shared/validators/is-email-content.validator';
 
 export class TestSendEmailRequestDto {
   @IsDefined()
@@ -7,7 +8,7 @@ export class TestSendEmailRequestDto {
   contentType: MessageTemplateContentType;
 
   @IsDefined()
-  payload: any; // eslint-disable-line @typescript-eslint/no-explicit-any
+  payload: Record<string, unknown>;
 
   @IsDefined()
   @IsString()
@@ -18,6 +19,7 @@ export class TestSendEmailRequestDto {
   preheader?: string;
 
   @IsDefined()
+  @IsEmailContent()
   content: string | IEmailBlock[];
 
   @IsDefined()
@@ -40,7 +42,5 @@ export class TestSendEmailRequestDto {
   workflowId?: string | null;
 
   @IsOptional()
-  inputs: any;
-  @IsOptional()
-  controls: any;
+  controls: Record<string, unknown>;
 }

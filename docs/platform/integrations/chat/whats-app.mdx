@@ -1,0 +1,368 @@
+---
+title: "WhatsApp Business Chat Integration with Novu"
+sidebarTitle: "WhatsApp Business"
+description: "Connect WhatsApp Business to Novu to send chat notifications through workflows. Configure phone number IDs, access tokens, and approved message templates."
+---
+
+<Note>
+  Check out the [agents](/agents) documentation for more information on how to build agents using WhatsApp.
+</Note>
+
+## Getting Started
+
+WhatsApp Business has two setup modes in the Novu dashboard:
+
+- **Quick setup**: you log in with Facebook, pick your business and phone number, and Novu saves the credentials.
+- **Manual**: you create a Meta app yourself and paste its credentials.
+
+<Steps>
+  <Step title="Open the WhatsApp Business setup">
+    In the Novu dashboard, open the [Integration Store](https://dashboard.novu.co/integrations?utm_campaign=docs-chat-whatsapp) and click **Add provider**. Search for **WhatsApp Business** and select it.
+
+    The panel connects the provider to the environment you are working in. Use the **Environment** selector at the top of the panel to pick a different one.
+  </Step>
+  <Step title="Connect your WhatsApp Business account">
+    <Tabs>
+      <Tab title="Quick setup">
+        Click **Log in with Facebook**, then pick your business and the phone number to send from. When you finish, the panel shows the connected number and Novu saves its credentials on the integration.
+      </Tab>
+      <Tab title="Manual">
+        1. **Create a Meta app.** Click **Meta App Dashboard**, click **Create App**, and select the **Connect with customers through WhatsApp** use case. See [Meta's get started guide](https://developers.facebook.com/docs/whatsapp/cloud-api/get-started). You need to create or add a Meta Business Account to your app.
+        2. **Paste your API credentials.** These live in your app on the Meta App Dashboard, not in Meta Business Suite. Open the app and go to **Use cases** > **Customize** > **API Setup**, then copy:
+            - **Access API token**: the access token.
+            - **Phone Number Identification**: the Phone Number ID.
+            - **WhatsApp Business Account ID**: the ID of the WhatsApp Business Account.
+
+            The **App Secret** is under **App settings** > **Basic**.
+
+        <Warning>
+          The token from **API Setup** is temporary and expires in 24 hours. Before you go live, create a System User token in Meta Business Settings. See [Going to production](#going-to-production).
+        </Warning>
+      </Tab>
+    </Tabs>
+  </Step>
+  <Step title="Send a test message (Manual)">
+    Enter your phone number with the country code, like `+14155550123`, and click **Send test message**. Novu sends one WhatsApp template message from your business number. Nothing is saved at this point.
+
+    Novu sends a template, so you don't have to message the business number first. While your Meta app is in development mode, the number has to be on the app's test recipient list. Add it with the **Add Phone Number** button in **API Setup**.
+  </Step>
+  <Step title="Connect the provider">
+    Click **Connect provider**. Novu creates the integration in the selected environment and it is ready to send.
+
+    To change the integration name or identifier before connecting, open **Advanced settings**.
+  </Step>
+</Steps>
+
+<Frame>
+  <img src="/images/channels-and-providers/chat/whatsapp/connect-whatsapp.png" alt="Connect WhatsApp Business panel in the Novu dashboard with Quick setup and Manual modes" width="520" />
+</Frame>
+
+<Note>
+  After you connect, Novu stores the access token and app secret encrypted and shows each as a mask. To change them later, use **Replace credentials** on the integration. See [Manage saved credentials](/platform/integrations#manage-saved-credentials).
+</Note>
+
+### Send a test notification from a workflow
+
+Create a workflow with a Chat step, add your content, and trigger it. In the `to` field, use a subscriber whose phone number is on your test recipient list:
+
+```json
+{
+  "subscriberId": "TEST_SUBSCRIBER_ID",
+  "phone": "+11111111111"
+}
+```
+
+and in the `overrides` field, add the following:
+
+```json
+{
+  "chat": {
+    "template": {
+      "name": "hello_world",
+      "language": {
+        "code": "en_US"
+      }
+    }
+  }
+}
+```
+
+<Note>
+  With test credentials, you can only use the built-in WhatsApp template.
+</Note>
+
+## Going to production
+
+<Steps>
+<Step title="Register a business phone number">
+To go live you will need to add a real business phone number and submit your app for review.
+Follow the [Facebook Instructions](https://developers.facebook.com/docs/whatsapp/cloud-api/get-started/add-a-phone-number) on how to proceed.
+</Step>
+
+<Step title="Generate a permanent access token">
+  Follow the [Facebook
+  Instructions](https://developers.facebook.com/docs/whatsapp/business-management-api/get-started/)
+  on how to generate a permanent access token. Depending on your use case.
+</Step>
+
+<Step title="Create a WhatsApp template">
+You will need to create a WhatsApp Template to send notifications to your customers. Create a template in the [Business Manager](https://business.facebook.com/wa/manage/message-templates) and submit it for review.
+After your template is approved, you can use the `template_name` to send notifications to your customers.
+
+To send a notification with a template, you will need to add the following to the `overrides` field:
+
+<Tabs>
+  <Tab title="Node.js">
+```typescript
+import { Novu } from '@novu/api';
+
+const novu = new Novu({ secretKey: "<NOVU_SECRET_KEY>" });
+
+await novu.trigger({
+  workflowId: "workflowId",
+  to: { subscriberId: "subscriberId",
+    phone: "+11111111111", },
+  payload: {},
+  overrides: {
+    "chat": {
+        "template": {
+            "name": "template_name",
+            "language": {
+                "code": "en_US"
+            }
+        }
+    }
+},
+});
+```
+  </Tab>
+  <Tab title="Python">
+```python
+import os
+import novu_py
+from novu_py import Novu
+
+with Novu(secret_key=os.getenv("NOVU_SECRET_KEY", "")) as novu:
+    novu.trigger(trigger_event_request_dto=novu_py.TriggerEventRequestDto(
+        workflow_id="workflowId",
+        to={"subscriber_id": "subscriberId", "phone": "+11111111111"},
+        payload={},
+        overrides={
+        "chat": {
+                "template": {
+                        "name": "template_name",
+                        "language": {
+                                "code": "en_US"
+                        }
+                }
+        }
+},
+    ))
+```
+  </Tab>
+  <Tab title="Go">
+```go
+import (
+    "context"
+    "os"
+
+    novugo "github.com/novuhq/novu-go"
+    "github.com/novuhq/novu-go/models/components"
+)
+
+s := novugo.New(novugo.WithSecurity(os.Getenv("NOVU_SECRET_KEY")))
+
+res, err := s.Trigger(context.Background(), components.TriggerEventRequestDto{
+    WorkflowID: "workflowId",
+    To: components.CreateToSubscriberPayloadDto(components.SubscriberPayloadDto{
+        SubscriberID: "subscriberId",
+            Phone: novugo.String("+11111111111"),
+    }),
+    Payload: map[string]any{},
+    Overrides: map[string]any{
+    "chat": {
+        "template": {
+            "name": "template_name",
+            "language": {
+                "code": "en_US"
+            }
+        }
+    }
+},
+}, nil)
+```
+  </Tab>
+  <Tab title="PHP">
+```php
+use novu;
+use novu\Models\Components;
+
+$sdk = novu\Novu::builder()->setSecurity('<NOVU_SECRET_KEY>')->build();
+
+$sdk->trigger(
+    triggerEventRequestDto: new Components\TriggerEventRequestDto(
+        workflowId: 'workflowId',
+        to: new Components\SubscriberPayloadDto(subscriberId: 'subscriberId', phone: '+11111111111'),
+        payload: {},
+        overrides: {
+        "chat": {
+                "template": {
+                        "name": "template_name",
+                        "language": {
+                                "code": "en_US"
+                        }
+                }
+        }
+},
+    ),
+);
+```
+  </Tab>
+  <Tab title=".NET">
+```csharp
+using Novu;
+using Novu.Models.Components;
+
+var sdk = new NovuSDK(secretKey: "<NOVU_SECRET_KEY>");
+
+await sdk.TriggerAsync(triggerEventRequestDto: new TriggerEventRequestDto() {
+    WorkflowId = "workflowId",
+    To = To.CreateSubscriberPayloadDto(new SubscriberPayloadDto() { SubscriberId = "subscriberId", Phone = "+11111111111" }),
+    Payload = {},
+    Overrides = {
+    "chat": {
+        "template": {
+            "name": "template_name",
+            "language": {
+                "code": "en_US"
+            }
+        }
+    }
+},
+});
+```
+  </Tab>
+  <Tab title="Java">
+```java
+import co.novu.Novu;
+import co.novu.models.components.*;
+
+Novu novu = Novu.builder().secretKey("<NOVU_SECRET_KEY>").build();
+
+novu.trigger()
+    .body(TriggerEventRequestDto.builder()
+        .workflowId("workflowId")
+        .to(To2.of(SubscriberPayloadDto.builder().subscriberId("subscriberId").phone("+11111111111").build()))
+        .payload({})
+        .overrides({
+        "chat": {
+                "template": {
+                        "name": "template_name",
+                        "language": {
+                                "code": "en_US"
+                        }
+                }
+        }
+})
+        .build())
+    .call();
+```
+  </Tab>
+  <Tab title="cURL">
+```bash
+curl --location 'https://api.novu.co/v1/events/trigger' \
+--header 'Content-Type: application/json' \
+--header 'Authorization: ApiKey <NOVU_SECRET_KEY>' \
+-d '{
+    "name": "workflowId",
+    "to": {
+        "subscriberId": "subscriberId",
+        "phone": "+11111111111"
+    },
+    "payload": {},
+    "overrides": {
+        "chat": {
+            "template": {
+                "name": "template_name",
+                "language": {
+                    "code": "en_US"
+                }
+            }
+        }
+    }
+}'
+```
+  </Tab>
+</Tabs>
+</Step>
+</Steps>
+
+## Configure WhatsApp overrides
+
+Save a WhatsApp Business override on the Chat step when you need Cloud API message shapes beyond the shared Chat step content (text editor body or block/card fallback text), for example templates, interactive buttons, or media. A provider-wide override applies whenever any WhatsApp Business integration sends the step. An override saved on one integration applies only when that integration sends it. The JSON is stored on the step, so it is versioned and promoted with the workflow. See [Overrides for one integration](/platform/integrations/chat#overrides-for-one-integration).
+
+<Note>
+  Provider content overrides in the workflow editor are rolling out gradually and may not be available on your Chat step yet. Overrides passed at trigger time work regardless. See [provider content overrides](/platform/integrations/chat#provider-content-overrides).
+</Note>
+
+<Steps>
+  <Step title="Open the Chat step">
+    In the [Novu Dashboard](https://dashboard.novu.co), open your workflow and select the Chat step that uses the WhatsApp Business integration.
+  </Step>
+
+  <Step title="Open the WhatsApp overrides editor">
+    In the step editor, open the content source dropdown. It reads **Default content** until you switch it. Under **Overrides**, pick **WhatsApp Business** when it has one active integration and no integration-specific override is saved. Otherwise, WhatsApp Business is grouped: pick **All integrations** for the payload every WhatsApp Business integration shares, or pick one integration for a payload only that integration sends. If that row has no override yet, choose **Override** beside it.
+  </Step>
+
+  <Step title="Write the override JSON">
+    Enter a JSON object of [WhatsApp Cloud API Message](https://developers.facebook.com/docs/whatsapp/cloud-api/reference/messages) fields. The editor autocompletes supported field names (`type`, `text`, `template`, `interactive`, media, `context`, and related bodies), validates the JSON, and flags unsupported fields.
+  </Step>
+
+  <Step title="Save the workflow">
+    The override applies on the next trigger.
+  </Step>
+</Steps>
+
+Override values may contain [Liquid](/platform/workflow/add-notification-content/personalize-content#apply-logic-with-liquidjs) templates, which Novu compiles at send time:
+
+```json
+{
+  "type": "text",
+  "text": {
+    "body": "Order {{payload.orderId}} is {{payload.status}}"
+  }
+}
+```
+
+For text messages, `text.body` is the primary content field. If your override omits it, Novu fills it with the rendered Chat step body. Recipient addressing (`to`) is resolved from the subscriber endpoint — prefer addressing a different subscriber when you want a different destination.
+
+## Using WhatsApp with agents
+
+WhatsApp is a supported [agent provider](/agents/get-started/agents-and-providers). Connect your WhatsApp Business account to an agent so users can message your number and get replies in the same thread - without building Meta webhook handling yourself.
+
+<Card title="Build agents on WhatsApp" icon="bot" href="/agents">
+  Learn how Novu agents work, including managed and custom code agents.
+</Card>
+
+### What you get
+
+When WhatsApp is connected to an agent:
+
+- Users message your WhatsApp number and your agent responds in the same chat
+- Conversations appear in the dashboard under **Agent Conversations**
+- Supported content includes text, markdown, and interactive buttons; inbound media is surfaced via attachments
+
+See [agent conversations](/agents/conversations#supported-platforms) for capabilities across all providers.
+
+### Agent conversations vs. workflow notifications
+
+| Use case | What happens |
+| --- | --- |
+| **Agent conversation** | The user messages your WhatsApp number and your agent replies in the same chat. |
+| **Workflow notification** | You trigger a workflow with a Chat step and Novu sends a one-way template message to the subscriber. |
+
+## Related
+
+<Card icon="bot" href="/agents/get-started/agents-and-providers" title="Agents and providers">
+  Connect WhatsApp and other providers to an agent.
+</Card>

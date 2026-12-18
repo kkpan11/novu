@@ -1,5 +1,102 @@
 export { Client } from './client';
-export * from './types';
-export * from './constants';
-export { NovuRequestHandler, ServeHandlerOptions } from './handler';
-export { workflow } from './workflow';
+export { CronExpression } from './constants';
+export { NovuRequestHandler, type ServeHandlerOptions } from './handler';
+export type {
+  Agent,
+  AgentAbortContext,
+  AgentAbortedTurn,
+  AgentAction,
+  AgentActionContext,
+  AgentAttachment,
+  AgentContext,
+  AgentContextPayload,
+  AgentContextValue,
+  AgentConversation,
+  AgentHandlerContext,
+  AgentHandlers,
+  AgentHistoryEntry,
+  AgentHumanResponse,
+  AgentMessage,
+  AgentMessageAuthor,
+  AgentMessageContext,
+  AgentMessageDeletedContext,
+  AgentMessageUpdatedContext,
+  AgentNotification,
+  AgentPlatformContext,
+  AgentPlatformName,
+  AgentReaction,
+  AgentReactionContext,
+  AgentResolveContext,
+  AgentSubscriber,
+  AgentSubscriberAccess,
+  AgentToolCall,
+  CardChild,
+  CardElement,
+  ChartElement,
+  FileRef,
+  HumanAskApproveOptions,
+  HumanChooseOptions,
+  HumanInteractionKind,
+  HumanTellOptions,
+  ImageElement,
+  LinkButtonElement,
+  MessageContent,
+  PlatformApi,
+  PlatformApiMethod,
+  PlatformApiRequest,
+  PlatformApiResponse,
+  PlatformEvent,
+  PlatformEventContext,
+  PlatformEventData,
+  PlatformEventHandler,
+  PlatformEventPayloads,
+  ReplyHandle,
+  ReplyStream,
+  SlackBlockActionsPayload,
+  SlackLinkSharedPayload,
+  SlackSlashCommandPayload,
+  TableElement,
+  ToolApprovalCard,
+  ToolApprovalConfig,
+  ToolApprovalDecision,
+} from './resources';
+export {
+  Actions,
+  AgentDeliveryError,
+  AgentError,
+  agent,
+  Button,
+  Card,
+  CardLink,
+  CardText,
+  Chart,
+  createPlatformApi,
+  Divider,
+  Image,
+  isFromWorkflow,
+  LinkButton,
+  PlatformApiError,
+  Select,
+  SelectOption,
+  Table,
+  TextInput,
+  toAgentError,
+  workflow,
+} from './resources';
+export type {
+  AnyStepResolver,
+  ChatStepResolver,
+  EmailStepResolver,
+  InAppStepResolver,
+  PushStepResolver,
+  SmsStepResolver,
+  StepResolverContext,
+  ToolStepResolver,
+} from './resources/step-resolver/step';
+export { step } from './resources/step-resolver/step';
+export { providerSchemas } from './schemas';
+export { ClientOptions, SeverityLevelEnum, Workflow } from './types';
+export type { ContextResolved } from './types/context.types';
+export type { EnvironmentSystemVariables } from './types/environment.types';
+export type { Subscriber } from './types/subscriber.types';
+export type { ExecuteInput } from './types/workflow.types';
