@@ -1,0 +1,14 @@
+---
+title: 'Feature Flags'
+description: "Enable or disable specific Novu features with environment variables and feature flags to control rollout of experimental functionality in your deployment."
+---
+
+Feature flags allow to turn certain functionality on and off based on configuration. In this way, users can preview beta features in their deployments.
+
+To enable the specific feature, you need to pass an environment variable to all services:
+
+<Note>
+  Feature flag environment variable accepts boolean values: `true` or `false`.
+</Note>
+
+For example, [subscriber tokens](/community/self-hosting-novu/subscriber-tokens) are turned on with `IS_SUBSCRIBER_TOKENS_ENABLED`.

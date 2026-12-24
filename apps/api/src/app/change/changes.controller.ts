@@ -1,29 +1,31 @@
 import { Body, ClassSerializerInterceptor, Controller, Get, Param, Post, Query, UseInterceptors } from '@nestjs/common';
+import { ApiExcludeController, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { NoCustomerData } from '@novu/application-generic';
 import { ApiRateLimitCostEnum, UserSessionData } from '@novu/shared';
-import { UserSession } from '../shared/framework/user.decorator';
-import { ApplyChange, ApplyChangeCommand } from './usecases';
-import { GetChanges } from './usecases/get-changes/get-changes.usecase';
-import { GetChangesCommand } from './usecases/get-changes/get-changes.command';
-import { BulkApplyChange } from './usecases/bulk-apply-change/bulk-apply-change.usecase';
-import { BulkApplyChangeCommand } from './usecases/bulk-apply-change/bulk-apply-change.command';
-import { CountChanges } from './usecases/count-changes/count-changes.usecase';
-import { CountChangesCommand } from './usecases/count-changes/count-changes.command';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { ChangeResponseDto, ChangesResponseDto } from './dtos/change-response.dto';
-import { ChangesRequestDto } from './dtos/change-request.dto';
+import { RequireAuthentication } from '../auth/framework/auth.decorator';
 import { ExternalApiAccessible } from '../auth/framework/external-api.decorator';
-import { ApiCommonResponses, ApiOkResponse, ApiResponse } from '../shared/framework/response.decorator';
-import { DataNumberDto } from '../shared/dtos/data-wrapper-dto';
-import { BulkApplyChangeDto } from './dtos/bulk-apply-change.dto';
 import { ThrottlerCost } from '../rate-limiting/guards';
-import { UserAuthentication } from '../shared/framework/swagger/api.key.security';
+import { DataNumberDto } from '../shared/dtos/data-wrapper-dto';
+import { ApiCommonResponses, ApiOkResponse, ApiResponse } from '../shared/framework/response.decorator';
 import { SdkMethodName } from '../shared/framework/swagger/sdk.decorators';
+import { UserSession } from '../shared/framework/user.decorator';
+import { BulkApplyChangeDto } from './dtos/bulk-apply-change.dto';
+import { ChangesRequestDto } from './dtos/change-request.dto';
+import { ChangeResponseDto, ChangesResponseDto } from './dtos/change-response.dto';
+import { ApplyChange, ApplyChangeCommand } from './usecases';
+import { BulkApplyChangeCommand } from './usecases/bulk-apply-change/bulk-apply-change.command';
+import { BulkApplyChange } from './usecases/bulk-apply-change/bulk-apply-change.usecase';
+import { CountChangesCommand } from './usecases/count-changes/count-changes.command';
+import { CountChanges } from './usecases/count-changes/count-changes.usecase';
+import { GetChangesCommand } from './usecases/get-changes/get-changes.command';
+import { GetChanges } from './usecases/get-changes/get-changes.usecase';
 
 @ApiCommonResponses()
 @Controller('/changes')
 @UseInterceptors(ClassSerializerInterceptor)
-@UserAuthentication()
+@RequireAuthentication()
 @ApiTags('Changes')
+@ApiExcludeController()
 export class ChangesController {
   constructor(
     private applyChange: ApplyChange,
@@ -33,6 +35,7 @@ export class ChangesController {
   ) {}
 
   @Get('/')
+  @NoCustomerData('pending changes to workflow, layout and translation definitions')
   @ApiOkResponse({
     type: ChangesResponseDto,
   })
@@ -57,6 +60,7 @@ export class ChangesController {
   }
 
   @Get('/count')
+  @NoCustomerData('a count of pending changes')
   @ApiOkResponse({
     type: DataNumberDto,
   })
@@ -77,6 +81,7 @@ export class ChangesController {
 
   @ThrottlerCost(ApiRateLimitCostEnum.BULK)
   @Post('/bulk/apply')
+  @NoCustomerData('the applied changes to workflow, layout and translation definitions')
   @ApiResponse(ChangeResponseDto, 201, true)
   @ApiOperation({
     summary: 'Apply changes',
@@ -98,6 +103,7 @@ export class ChangesController {
   }
 
   @Post('/:changeId/apply')
+  @NoCustomerData('the applied changes to workflow, layout and translation definitions')
   @ApiResponse(ChangeResponseDto, 201, true)
   @ApiOperation({
     summary: 'Apply change',
@@ -110,7 +116,7 @@ export class ChangesController {
   ): Promise<ChangeResponseDto[]> {
     return this.applyChange.execute(
       ApplyChangeCommand.create({
-        changeId: changeId,
+        changeId,
         environmentId: user.environmentId,
         organizationId: user.organizationId,
         userId: user._id,

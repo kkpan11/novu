@@ -1,0 +1,8 @@
+---
+description: When creating a new pull request on GitHub, use this to specify the contents
+alwaysApply: false
+---
+
+### Pull Request Rules
+
+Follow `.agents/skills/novu-pr/SKILL.md` for the title, the description and the enterprise PR.

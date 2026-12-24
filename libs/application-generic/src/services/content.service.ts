@@ -1,21 +1,21 @@
-import Handlebars from 'handlebars';
+import { BadRequestException } from '@nestjs/common';
 import {
-  StepTypeEnum,
+  DelayTypeEnum,
+  FilterParts,
+  FilterPartTypeEnum,
   getTemplateVariables,
+  IFieldFilterPart,
   IMustacheVariable,
+  ITriggerReservedVariable,
+  ReservedVariablesMap,
+  StepTypeEnum,
   TemplateSystemVariables,
   TemplateVariableTypeEnum,
-  DelayTypeEnum,
-  IFieldFilterPart,
-  FilterPartTypeEnum,
-  TriggerReservedVariables,
-  ReservedVariablesMap,
   TriggerContextTypeEnum,
-  ITriggerReservedVariable,
-  FilterParts,
+  TriggerReservedVariables,
 } from '@novu/shared';
-import { NotificationStep } from '../usecases/create-workflow';
-import { ApiException } from '../utils/exceptions';
+import Handlebars from 'handlebars';
+import { NotificationStep } from '../value-objects';
 
 export class ContentService {
   replaceVariables(content: string, variables: { [key: string]: string }) {
@@ -24,10 +24,7 @@ export class ContentService {
 
     for (const key in variables) {
       if (!variables.hasOwnProperty(key)) continue;
-      modifiedContent = modifiedContent.replace(
-        new RegExp(`{{${this.escapeForRegExp(key)}}}`, 'g'),
-        variables[key]
-      );
+      modifiedContent = modifiedContent.replace(new RegExp(`{{${this.escapeForRegExp(key)}}}`, 'g'), variables[key]);
     }
 
     return modifiedContent;
@@ -36,12 +33,16 @@ export class ContentService {
   extractVariables(content: string): IMustacheVariable[] {
     if (!content) return [];
 
+    if (typeof content !== 'string') {
+      throw new BadRequestException('Failed to extract variables');
+    }
+
     try {
       const ast: hbs.AST.Program = Handlebars.parseWithoutProcessing(content);
 
       return getTemplateVariables(ast.body);
     } catch (e) {
-      throw new ApiException('Failed to extract variables');
+      throw new BadRequestException('Failed to extract variables');
     }
   }
 
@@ -54,8 +55,7 @@ export class ContentService {
 
     for (const text of this.messagesTextIterator(messages)) {
       const extractedVariables = this.extractVariables(text);
-      const extractedReservedVariables =
-        this.extractReservedVariables(extractedVariables);
+      const extractedReservedVariables = this.extractReservedVariables(extractedVariables);
 
       reservedVariables.push(...extractedReservedVariables);
       variables.push(...extractedVariables);
@@ -66,14 +66,10 @@ export class ContentService {
     return {
       variables: [
         ...new Map(
-          variables
-            .filter((item) => !this.isSystemVariable(item.name))
-            .map((item) => [item.name, item])
+          variables.filter((item) => !this.isSystemVariable(item.name)).map((item) => [item.name, item])
         ).values(),
       ],
-      reservedVariables: [
-        ...new Map(reservedVariables.map((item) => [item.type, item])).values(),
-      ],
+      reservedVariables: [...new Map(reservedVariables.map((item) => [item.type, item])).values()],
     };
   }
 
@@ -86,14 +82,12 @@ export class ContentService {
         const filteredVariables = filters.flatMap((filter) => {
           const filteredChildren = this.filterChildren(filter.children);
 
-          const mappedChildren = filteredChildren.map(
-            (item: IFieldFilterPart) => {
-              return {
-                name: item.field,
-                type: TemplateVariableTypeEnum.STRING,
-              };
-            }
-          );
+          const mappedChildren = filteredChildren.map((item: IFieldFilterPart) => {
+            return {
+              name: item.field,
+              type: TemplateVariableTypeEnum.STRING,
+            };
+          });
 
           return mappedChildren;
         });
@@ -102,7 +96,10 @@ export class ContentService {
       }
 
       if (
-        message.metadata?.type === DelayTypeEnum.SCHEDULED &&
+        message.metadata &&
+        'type' in message.metadata &&
+        message.metadata.type === DelayTypeEnum.SCHEDULED &&
+        'delayPath' in message.metadata &&
         message.metadata.delayPath
       ) {
         variables.push({
@@ -112,11 +109,7 @@ export class ContentService {
       }
 
       if (message.template?.type === StepTypeEnum.DIGEST) {
-        if (
-          message.metadata &&
-          'digestKey' in message.metadata &&
-          message.metadata.digestKey
-        ) {
+        if (message.metadata && 'digestKey' in message.metadata && message.metadata.digestKey) {
           variables.push({
             name: message.metadata.digestKey,
             type: TemplateVariableTypeEnum.STRING,
@@ -128,18 +121,14 @@ export class ContentService {
     return variables;
   }
 
-  extractReservedVariables(
-    variables: IMustacheVariable[]
-  ): ITriggerReservedVariable[] {
+  extractReservedVariables(variables: IMustacheVariable[]): ITriggerReservedVariable[] {
     const reservedVariables: ITriggerReservedVariable[] = [];
 
     const reservedVariableTypes = variables
       .filter((item) => this.isReservedVariable(item.name))
       .map((item) => this.getVariableNamePrefix(item.name));
 
-    const triggerContextTypes = Array.from(
-      new Set(reservedVariableTypes)
-    ) as TriggerContextTypeEnum[];
+    const triggerContextTypes = Array.from(new Set(reservedVariableTypes)) as TriggerContextTypeEnum[];
 
     triggerContextTypes.forEach((variable) => {
       reservedVariables.push({
@@ -154,16 +143,12 @@ export class ContentService {
   extractSubscriberMessageVariables(messages: NotificationStep[]): string[] {
     const variables: string[] = [];
 
-    const hasSmsMessage = !!messages.find(
-      (i) => i.template?.type === StepTypeEnum.SMS
-    );
+    const hasSmsMessage = !!messages.find((i) => i.template?.type === StepTypeEnum.SMS);
     if (hasSmsMessage) {
       variables.push('phone');
     }
 
-    const hasEmailMessage = !!messages.find(
-      (i) => i.template?.type === StepTypeEnum.EMAIL
-    );
+    const hasEmailMessage = !!messages.find((i) => i.template?.type === StepTypeEnum.EMAIL);
     if (hasEmailMessage) {
       variables.push('email');
     }
@@ -171,52 +156,48 @@ export class ContentService {
     return Array.from(new Set(variables));
   }
 
-  private *messagesTextIterator(
-    messages: NotificationStep[]
-  ): Generator<string> {
+  private *messagesTextIterator(messages: NotificationStep[]): Generator<string> {
     for (const message of messages) {
-      if (!message.template) continue;
-
-      if (message.template?.type === StepTypeEnum.IN_APP) {
-        yield message.template.content as string;
-
-        if (message?.template.cta?.data?.url) {
-          yield message.template.cta.data.url;
-        }
-      } else if (message.template?.type === StepTypeEnum.SMS) {
-        yield message.template.content as string;
-      } else if (message.template?.type === StepTypeEnum.PUSH) {
-        yield message.template.content as string;
-        yield message.template.title as string;
-      } else if (Array.isArray(message.template?.content)) {
-        yield message.template.subject || '';
-
-        for (const block of message.template.content) {
-          yield block.url || '';
-          yield block.content;
-        }
-      } else if (typeof message.template.content === 'string') {
-        yield message.template.content;
+      if (message.template) {
+        yield* this.templateTextIterator(message.template);
       }
     }
   }
 
+  private *templateTextIterator(template: NonNullable<NotificationStep['template']>): Generator<string> {
+    if (template.type === StepTypeEnum.IN_APP) {
+      yield template.content as string;
+
+      if (template.cta?.data?.url) {
+        yield template.cta.data.url;
+      }
+    } else if (template.type === StepTypeEnum.SMS) {
+      yield template.content as string;
+    } else if (template.type === StepTypeEnum.PUSH) {
+      yield template.content as string;
+      yield template.title as string;
+    } else if (Array.isArray(template.content)) {
+      yield template.subject || '';
+
+      for (const block of template.content) {
+        yield block.url || '';
+        yield block.content;
+      }
+    } else if (typeof template.content === 'string') {
+      yield template.content;
+    }
+  }
+
   private isSystemVariable(variableName: string): boolean {
-    return TemplateSystemVariables.includes(
-      this.getVariableNamePrefix(variableName)
-    );
+    return TemplateSystemVariables.includes(this.getVariableNamePrefix(variableName));
   }
 
   private getVariableNamePrefix(variableName: string): string {
-    return variableName.includes('.')
-      ? variableName.split('.')[0]
-      : variableName;
+    return variableName.includes('.') ? variableName.split('.')[0] : variableName;
   }
 
   private isReservedVariable(variableName: string): boolean {
-    return TriggerReservedVariables.includes(
-      this.getVariableNamePrefix(variableName)
-    );
+    return TriggerReservedVariables.includes(this.getVariableNamePrefix(variableName));
   }
 
   private escapeForRegExp(content: string) {
@@ -224,28 +205,23 @@ export class ContentService {
   }
 
   buildMessageVariables(
-    commandPayload: any,
-    subscriberPayload
-  ): { [key: string]: any } {
-    const messageVariables: { [key: string]: any } = { ...commandPayload };
+    commandPayload: Record<string, unknown>,
+    subscriberPayload: Record<string, unknown>
+  ): Record<string, unknown> {
+    const messageVariables: Record<string, unknown> = { ...commandPayload };
 
-    return this.combineObjects(
-      messageVariables,
-      subscriberPayload,
-      'subscriber'
-    );
+    return this.combineObjects(messageVariables, subscriberPayload, 'subscriber');
   }
 
   private combineObjects(
-    messageVariables: { [key: string]: any },
-    subscriberPayload,
+    messageVariables: Record<string, unknown>,
+    subscriberPayload: Record<string, unknown>,
     subscriberString = ''
-  ): { [key: string]: any } {
-    const newMessageVariables: { [key: string]: any } = { ...messageVariables };
+  ): Record<string, unknown> {
+    const newMessageVariables: Record<string, unknown> = { ...messageVariables };
 
-    Object.keys(subscriberPayload).forEach(function (key) {
-      const newKey =
-        subscriberString === '' ? key : `${subscriberString}.${key}`;
+    Object.keys(subscriberPayload).forEach((key) => {
+      const newKey = subscriberString === '' ? key : `${subscriberString}.${key}`;
       newMessageVariables[newKey] = subscriberPayload[key];
     });
 

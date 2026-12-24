@@ -1,11 +1,12 @@
-import * as _ from 'lodash';
-import util from 'util';
-import { createLogger, format, transports } from 'winston';
+import { REDACTING_PINO_OPTIONS } from '@novu/application-generic/build/main/logging/redacting-pino-options';
+import pino from 'pino';
 
-const logger = createLogger({
-  exitOnError: false,
-  level: 'debug',
-  transports: [new transports.Console({ format: format.combine(format.prettyPrint()), handleExceptions: true })],
+const logger = pino<'verbose'>({
+  level: process.env.LOG_LEVEL ?? 'info',
+  customLevels: { verbose: 25 },
+  base: { service: '@novu/inbound-mail' },
+  // Customer data stays off every line, as in the API and the worker.
+  ...REDACTING_PINO_OPTIONS,
 });
 
 export default logger;

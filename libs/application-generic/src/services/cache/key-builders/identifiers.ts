@@ -13,22 +13,24 @@ export const QUERY_PREFIX = '#query#';
  * Add an entry to this enum when you have a new entity that needs to be cached.
  */
 export enum CacheKeyPrefixEnum {
-  MESSAGE_COUNT = 'message_count',
-  FEED = 'feed',
-  SUBSCRIBER = 'subscriber',
-  NOTIFICATION_TEMPLATE = 'notification_template',
-  WORKFLOW_VARIABLES = 'workflow_variables',
-  USER = 'user',
-  INTEGRATION = 'integration',
-  ENVIRONMENT_BY_API_KEY = 'environment_by_api_key',
-  GROUPED_BLUEPRINTS = 'grouped-blueprints',
   AUTH_SERVICE = 'auth_service',
-  MAXIMUM_API_RATE_LIMIT = 'maximum_api_rate_limit',
+  ENVIRONMENT_BY_API_KEY = 'environment_by_api_key',
   EVALUATE_API_RATE_LIMIT = 'evaluate_api_rate_limit',
-  SERVICE_CONFIG = 'service_config',
-  SUBSCRIPTION = 'subscription',
-  USAGE = 'usage',
+  FEED = 'feed',
+  GROUPED_BLUEPRINTS = 'grouped-blueprints',
   HAS_NOTIFICATION = 'has_notification',
+  MAXIMUM_API_RATE_LIMIT = 'maximum_api_rate_limit',
+  MESSAGE_COUNT = 'message_count',
+  NOTIFICATION_TEMPLATE = 'notification_template',
+  SERVICE_CONFIG = 'service_config',
+  SUBSCRIBER = 'subscriber',
+  SUBSCRIBER_DEDUP = 'subscriber_deduplication',
+  SUBSCRIBER_TOPICS = 'subscriber_topics',
+  SUBSCRIPTION = 'subscription',
+  TRIGGER_ATTACHMENTS = 'trigger_attachments',
+  USAGE = 'usage',
+  USER = 'user',
+  WORKFLOW_VARIABLES = 'workflow_variables',
 }
 
 /**
@@ -52,6 +54,7 @@ export enum IdentifierPrefixEnum {
   API_RATE_LIMIT_CATEGORY = 'a_r_l_c',
   SERVICE_CONFIG = 's_c',
   RESOURCE_TYPE = 'r_t',
+  TRANSACTION_ID = 't_id',
 }
 
 /**

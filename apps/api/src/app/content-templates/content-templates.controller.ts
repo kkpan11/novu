@@ -1,47 +1,61 @@
-import { Body, Controller, Logger, Post } from '@nestjs/common';
-import { ApiExcludeController } from '@nestjs/swagger';
-import { format } from 'date-fns';
-import * as i18next from 'i18next';
+import { BadRequestException, Body, Controller, ParseEnumPipe, Post } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
+import { ApiExcludeController } from '@nestjs/swagger';
 import {
-  ApiException,
   CompileEmailTemplate,
   CompileEmailTemplateCommand,
   CompileInAppTemplate,
   CompileInAppTemplateCommand,
   CompileStepTemplate,
   CompileStepTemplateCommand,
+  createLegacyI18nInstance,
+  NoCustomerData,
+  PinoLogger,
 } from '@novu/application-generic';
 import { IEmailBlock, IMessageCTA, MessageTemplateContentType, UserSessionData } from '@novu/shared';
+import { RequireAuthentication } from '../auth/framework/auth.decorator';
+import { TRANSLATIONS_SERVICE } from '../shared/constants';
 import { UserSession } from '../shared/framework/user.decorator';
-import { UserAuthentication } from '../shared/framework/swagger/api.key.security';
+import { ParseEmailContentPipe } from './pipes/parse-email-content.pipe';
+
+const EMAIL_CONTENT_TYPES: Record<MessageTemplateContentType, MessageTemplateContentType> = {
+  editor: 'editor',
+  customHtml: 'customHtml',
+};
 
 @Controller('/content-templates')
-@UserAuthentication()
+@RequireAuthentication()
 @ApiExcludeController()
 export class ContentTemplatesController {
   constructor(
     private compileEmailTemplateUsecase: CompileEmailTemplate,
     private compileInAppTemplate: CompileInAppTemplate,
     private compileStepTemplate: CompileStepTemplate,
-    private moduleRef: ModuleRef
-  ) {}
+    private moduleRef: ModuleRef,
+    private logger: PinoLogger
+  ) {
+    this.logger.setContext(this.constructor.name);
+  }
 
   @Post('/preview/email')
-  public previewEmail(
+  @NoCustomerData('an email preview rendered from the template and payload the caller sent')
+  public async previewEmail(
     @UserSession() user: UserSessionData,
-    @Body('content') content: string | IEmailBlock[],
-    @Body('contentType') contentType: MessageTemplateContentType,
-    @Body('payload') payload: any,
+    @Body('content', ParseEmailContentPipe) content: string | IEmailBlock[],
+    @Body('contentType', new ParseEnumPipe(EMAIL_CONTENT_TYPES)) contentType: MessageTemplateContentType,
+    @Body('payload') payload: Record<string, unknown>,
     @Body('subject') subject: string,
     @Body('layoutId') layoutId: string,
     @Body('locale') locale?: string
   ) {
+    const i18nInstance = await this.initiateTranslations(user.environmentId, user.organizationId, locale);
+
     return this.compileEmailTemplateUsecase.execute(
       CompileEmailTemplateCommand.create({
         userId: user._id,
         organizationId: user.organizationId,
         environmentId: user.environmentId,
+        source: 'preview',
         content,
         contentType,
         payload,
@@ -49,130 +63,130 @@ export class ContentTemplatesController {
         layoutId,
         locale,
       }),
-      this.initiateTranslations.bind(this)
+      i18nInstance
     );
   }
 
   @Post('/preview/in-app')
-  public previewInApp(
+  @NoCustomerData('an in-app preview rendered from the template and payload the caller sent')
+  public async previewInApp(
     @UserSession() user: UserSessionData,
     @Body('content') content: string,
-    @Body('payload') payload: any,
+    @Body('payload') payload: Record<string, unknown>,
     @Body('cta') cta: IMessageCTA,
     @Body('locale') locale?: string
   ) {
+    const i18nInstance = await this.initiateTranslations(user.environmentId, user.organizationId, locale);
+
     return this.compileInAppTemplate.execute(
       CompileInAppTemplateCommand.create({
         userId: user._id,
         organizationId: user.organizationId,
         environmentId: user.environmentId,
+        source: 'preview',
         content,
         payload,
         cta,
         locale,
       }),
-      this.initiateTranslations.bind(this)
+      i18nInstance
     );
   }
   // TODO: refactor this to use params and single endpoint to manage all the channels
   @Post('/preview/sms')
-  public previewSms(
+  @NoCustomerData('an sms preview rendered from the template and payload the caller sent')
+  public async previewSms(
     @UserSession() user: UserSessionData,
     @Body('content') content: string,
-    @Body('payload') payload: any,
+    @Body('payload') payload: Record<string, unknown>,
     @Body('locale') locale?: string
   ) {
+    const i18nInstance = await this.initiateTranslations(user.environmentId, user.organizationId, locale);
+
     return this.compileStepTemplate.execute(
       CompileStepTemplateCommand.create({
         userId: user._id,
         organizationId: user.organizationId,
         environmentId: user.environmentId,
+        source: 'preview',
         content,
         payload,
         locale,
       }),
-      this.initiateTranslations.bind(this)
+      i18nInstance
     );
   }
 
   @Post('/preview/chat')
-  public previewChat(
+  @NoCustomerData('a chat preview rendered from the template and payload the caller sent')
+  public async previewChat(
     @UserSession() user: UserSessionData,
     @Body('content') content: string,
-    @Body('payload') payload: any,
+    @Body('payload') payload: Record<string, unknown>,
     @Body('locale') locale?: string
   ) {
+    const i18nInstance = await this.initiateTranslations(user.environmentId, user.organizationId, locale);
+
     return this.compileStepTemplate.execute(
       CompileStepTemplateCommand.create({
         userId: user._id,
         organizationId: user.organizationId,
         environmentId: user.environmentId,
+        source: 'preview',
         content,
         payload,
         locale,
       }),
-      this.initiateTranslations.bind(this)
+      i18nInstance
     );
   }
 
   @Post('/preview/push')
-  public previewPush(
+  @NoCustomerData('a push preview rendered from the template and payload the caller sent')
+  public async previewPush(
     @UserSession() user: UserSessionData,
     @Body('content') content: string,
     @Body('title') title: string,
-    @Body('payload') payload: any,
+    @Body('payload') payload: Record<string, unknown>,
     @Body('locale') locale?: string
   ) {
+    const i18nInstance = await this.initiateTranslations(user.environmentId, user.organizationId, locale);
+
     return this.compileStepTemplate.execute(
       CompileStepTemplateCommand.create({
         userId: user._id,
         organizationId: user.organizationId,
         environmentId: user.environmentId,
+        source: 'preview',
         content,
         payload,
         locale,
         title,
       }),
-      this.initiateTranslations.bind(this)
+      i18nInstance
     );
   }
 
   protected async initiateTranslations(environmentId: string, organizationId: string, locale: string | undefined) {
     try {
       if (process.env.NOVU_ENTERPRISE === 'true' || process.env.CI_EE_TEST === 'true') {
-        if (!require('@novu/ee-shared-services')?.TranslationsService) {
-          throw new ApiException('Translation module is not loaded');
+        if (!this.moduleRef.get(TRANSLATIONS_SERVICE, { strict: false })) {
+          throw new BadRequestException('Translation module is not loaded');
         }
-        const service = this.moduleRef.get(require('@novu/ee-shared-services')?.TranslationsService, { strict: false });
+        const service = this.moduleRef.get(TRANSLATIONS_SERVICE, { strict: false });
         const { namespaces, resources, defaultLocale } = await service.getTranslationsList(
           environmentId,
           organizationId
         );
-        const instance = i18next.createInstance();
-        await instance.init({
+        return await createLegacyI18nInstance({
           resources,
-          ns: namespaces,
-          defaultNS: false,
-          nsSeparator: '.',
-          lng: locale || 'en',
-          compatibilityJSON: 'v2',
+          namespaces,
+          locale: locale || 'en',
           fallbackLng: defaultLocale,
-          interpolation: {
-            formatSeparator: ',',
-            format: function (value, formatting, lng) {
-              if (value && formatting && !isNaN(Date.parse(value))) {
-                return format(new Date(value), formatting);
-              }
-
-              return value.toString();
-            },
-          },
         });
-
-        return instance;
       }
     } catch (e) {
-      Logger.error(e, `Unexpected error while importing enterprise modules`, 'TranslationsService');
+      this.logger.error({ err: e }, `Unexpected error while importing enterprise modules`);
     }
   }
 }

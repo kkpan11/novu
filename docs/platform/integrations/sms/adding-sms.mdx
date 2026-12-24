@@ -1,0 +1,59 @@
+---
+title: "Adding an SMS Integration with Novu"
+sidebarTitle: "Adding SMS Channel"
+description: "Add an SMS channel provider in Novu to send SMS notifications through workflows. Walks through selecting a provider, storing credentials, and testing delivery."
+---
+
+<Steps>
+<Step title="Enable SMS channel in Novu Dashboard">
+
+<Note>
+  The SMS channel is not enabled by default. To use it, configure a provider like Twilio, Nexmo, or
+  others, and ensure compliance with country-specific restrictions for sender IDs (`from`).
+</Note>
+
+1. Go to the Novu Dashboard and click **Integration Store** on the left sidebar.
+2. Click **Add provider**, or **Add SMS provider** next to the SMS channel.
+3. Select the SMS provider you want to use.
+4. Check the **Environment** at the top of the panel and change it if you want to connect the provider to a different one.
+5. Follow the setup steps for the provider and add its credentials:
+   - **From**: Displayed as the sender of the SMS (ensure compliance with local regulations)
+   - Provider-specific credentials such as API key / Auth token, Account SID, username, or password
+6. Click **Send test SMS**, where the provider supports it, to try the credentials before you save them.
+7. (Optional) Open **Advanced settings** to change the name and identifier, or to add [integration conditions](/platform/integrations/integration-conditions) if this provider should only send when those rules match.
+8. Click **Connect provider**.
+
+</Step>
+
+<Step title="Setup workflow with SMS channel in Novu Dashboard">
+    
+1. Go to the Novu Dashboard and click **"Workflows"** on the left sidebar.
+2. Click the **"Add a Workflow"** button.
+3. Add a step and select **"SMS"** as the channel.
+4. Configure the SMS content:
+    - Message body (e.g., `{{userName}}, your order {{orderId}} has shipped.`).
+    - Dynamic placeholders for personalized content.
+5. Optionally, set fallback channels to ensure reliable delivery if SMS fails.
+
+</Step>
+
+<Step title="Add a workflow trigger to your backend">
+Novu's server-side SDKs make integrating Novu's REST APIs straightforward, letting you focus on implementing workflows without dealing with repetitive code.
+
+<Card title="Server-side SDKs" icon="code" href="/platform/sdks/server" />
+</Step>
+
+<Step title="Test and verify SMS channel">
+Ensure your SMS configuration is working correctly by testing the setup.
+
+1. Go to the Novu Dashboard, navigate to the **"Workflows"** section, and locate your configured workflow.
+2. Click **"Test Workflow"** and provide sample data, such as a phone number or dynamic variables.
+3. Verify delivery in the Novu Logs or your SMS provider's dashboard.
+
+</Step>
+</Steps>
+
+<Note>
+  Some countries have strict restriction of using verified `from` sender id (name). Kindly check
+  country and provider specific requirements first.
+</Note>

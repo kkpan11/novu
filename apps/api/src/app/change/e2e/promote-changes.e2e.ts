@@ -1,13 +1,11 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { expect } from 'chai';
 import {
   ChangeRepository,
+  EnvironmentEntity,
   EnvironmentRepository,
+  FeedRepository,
   MessageTemplateRepository,
   NotificationGroupRepository,
   NotificationTemplateRepository,
-  EnvironmentEntity,
-  FeedRepository,
 } from '@novu/dal';
 import {
   ChangeEntityTypeEnum,
@@ -15,15 +13,15 @@ import {
   EmailBlockTypeEnum,
   FieldLogicalOperatorEnum,
   FieldOperatorEnum,
-  StepTypeEnum,
   FilterPartTypeEnum,
+  StepTypeEnum,
   TemplateVariableTypeEnum,
 } from '@novu/shared';
 import { UserSession } from '@novu/testing';
+import { expect } from 'chai';
+import { CreateWorkflowRequestDto, UpdateWorkflowRequestDto } from '../../workflows-v1/dtos';
 
-import { CreateWorkflowRequestDto, UpdateWorkflowRequestDto } from '../../workflows/dto';
-
-describe('Promote changes', () => {
+describe('Promote changes #novu-v0', () => {
   let session: UserSession;
   let prodEnv: EnvironmentEntity;
   const changeRepository: ChangeRepository = new ChangeRepository();
@@ -224,9 +222,9 @@ describe('Promote changes', () => {
       let { body } = await session.testAgent.post(`/v1/workflows`).send(testTemplate);
 
       const updateData: UpdateWorkflowRequestDto = {
-        name: testTemplate.name,
-        tags: testTemplate.tags,
-        description: testTemplate.description,
+        name: testTemplate.name || '',
+        tags: testTemplate.tags || [],
+        description: testTemplate.description || '',
         steps: [],
         notificationGroupId: session.notificationGroups[0]._id,
       };
@@ -723,6 +721,83 @@ describe('Promote changes', () => {
         name: feed.name,
       });
       expect(prodFeeds.length).to.equal(0);
+    });
+
+    it('should update workflow preferences on promote', async () => {
+      const testTemplate: Partial<CreateWorkflowRequestDto> = {
+        name: 'test email template',
+        description: 'This is a test description',
+        tags: ['test-tag'],
+        notificationGroupId: session.notificationGroups[0]._id,
+        steps: [],
+        preferenceSettings: {
+          email: true,
+          in_app: false,
+          sms: true,
+          chat: false,
+          push: false,
+        },
+      };
+
+      const { body } = await session.testAgent.post(`/v1/workflows`).send(testTemplate);
+      const notificationTemplateId = body.data._id;
+
+      await session.testAgent.put(`/v1/workflows/${notificationTemplateId}/status`).send({ active: true });
+
+      await session.applyChanges({
+        enabled: false,
+      });
+
+      const { body: prodVersion } = await session.testAgent.get(`/v1/workflows/${notificationTemplateId}`);
+
+      expect(prodVersion?.data?.preferenceSettings).to.deep.equal(testTemplate.preferenceSettings);
+    });
+  });
+
+  describe('Bulk apply', () => {
+    it('should return 400 for change ids that are not valid object ids', async () => {
+      const { status } = await session.testAgent
+        .post('/v1/changes/bulk/apply')
+        .send({ changeIds: ['not-a-valid-change-id'] });
+
+      expect(status).to.equal(400);
+    });
+
+    it('should return 400 when more than 100 change ids are sent', async () => {
+      const changeIds = Array.from({ length: 101 }, () => ChangeRepository.createObjectId());
+
+      const { status } = await session.testAgent.post('/v1/changes/bulk/apply').send({ changeIds });
+
+      expect(status).to.equal(400);
+    });
+
+    it('should apply the given changes and skip ids that do not exist', async () => {
+      const { body } = await session.testAgent.post('/v1/workflows').send({
+        name: 'bulk apply workflow',
+        notificationGroupId: session.notificationGroups[0]._id,
+        steps: [],
+      });
+      const workflowId = body.data._id;
+
+      const changes = await changeRepository.find({
+        _environmentId: session.environment._id,
+        _organizationId: session.organization._id,
+        _entityId: workflowId,
+        enabled: false,
+      });
+      expect(changes.length).to.be.greaterThan(0);
+
+      const { status } = await session.testAgent
+        .post('/v1/changes/bulk/apply')
+        .send({ changeIds: [...changes.map((change) => change._id), ChangeRepository.createObjectId()] });
+
+      expect(status).to.equal(201);
+
+      const prodWorkflow = await notificationTemplateRepository.findOne({
+        _environmentId: prodEnv._id,
+        _parentId: workflowId,
+      });
+      expect(prodWorkflow?.name).to.equal('bulk apply workflow');
     });
   });
 

@@ -1,38 +1,60 @@
-'@novu/api':
-  - apps/api/**/*
+'@novu/api-service':
+  - changed-files:
+      - any-glob-to-any-file:
+          - apps/api/**/*
 '@novu/worker':
-  - apps/worker/**/*
-'@novu/web':
-  - apps/web/**/*
+  - changed-files:
+      - any-glob-to-any-file:
+          - apps/worker/**/*
+'@novu/dashboard':
+  - changed-files:
+      - any-glob-to-any-file:
+          - apps/dashboard/**/*
 '@novu/ws':
-  - apps/ws/**/*
+  - changed-files:
+      - any-glob-to-any-file:
+          - apps/ws/**/*
 '@novu/inbound-mail':
-  - apps/inbound-mail/**/*
+  - changed-files:
+      - any-glob-to-any-file:
+          - apps/inbound-mail/**/*
 '@novu/webhook':
-  - apps/webhook/**/*
+  - changed-files:
+      - any-glob-to-any-file:
+          - apps/webhook/**/*
+'@novu/thalamus-observer':
+  - changed-files:
+      - any-glob-to-any-file:
+          - enterprise/workers/thalamus-observer/**/*
+'@novu/socket-worker':
+  - changed-files:
+      - any-glob-to-any-file:
+          - enterprise/workers/socket/**/*
+'@novu/mcp-server':
+  - changed-files:
+      - any-glob-to-any-file:
+          - apps/mcp-server/**/*
 '@novu/dal':
-  - libs/dal/**/*
-'@novu/design-system':
-  - libs/design-system/**/*
-'@novu/novui':
-  - libs/novui/**/*
+  - changed-files:
+      - any-glob-to-any-file:
+          - libs/dal/**/*
 '@novu/shared':
-  - libs/shared/**/*
-'@novu/notification-center':
-  - packages/notification-center/**/*
-'@novu/notification-center-vue':
-  - packages/notification-center-vue/**/*
-'@novu/notification-center-angular':
-  - packages/notification-center-angular/**/*
+  - changed-files:
+      - any-glob-to-any-file:
+          - packages/shared/**/*
 'providers':
-  - providers/**/*
+  - changed-files:
+      - any-glob-to-any-file:
+          - providers/**/*
 'CI/CD':
-  - .github/**/*
-'helm':
-  - docker/kubernetes/helm/**/*
-'kustomize':
-  - docker/kubernetes/kustomize/**/*
+  - changed-files:
+      - any-glob-to-any-file:
+          - .github/**/*
 'docker':
-  - docker/**/*
+  - changed-files:
+      - any-glob-to-any-file:
+          - docker/**/*
 'scripts':
-  - scripts/**/*
+  - changed-files:
+      - any-glob-to-any-file:
+          - scripts/**/*

@@ -1,17 +1,19 @@
 import { ClassSerializerInterceptor, Controller, Get, Param, UseInterceptors } from '@nestjs/common';
+import { ApiExcludeController } from '@nestjs/swagger';
+import { NoCustomerData } from '@novu/application-generic';
 import { EnvironmentRepository, NotificationTemplateRepository } from '@novu/dal';
-
-import { GroupedBlueprintResponse } from './dto/grouped-blueprint.response.dto';
+import { RequireAuthentication } from '../auth/framework/auth.decorator';
+import { ApiCommonResponses } from '../shared/framework/response.decorator';
+import { GetBlueprintResponse } from './dtos/get-blueprint.response.dto';
+import { GroupedBlueprintResponse } from './dtos/grouped-blueprint.response.dto';
 import { GetBlueprint, GetBlueprintCommand } from './usecases/get-blueprint';
 import { GetGroupedBlueprints, GetGroupedBlueprintsCommand } from './usecases/get-grouped-blueprints';
-import { GetBlueprintResponse } from './dto/get-blueprint.response.dto';
-import { ApiCommonResponses } from '../shared/framework/response.decorator';
-import { ApiExcludeController } from '@nestjs/swagger';
 
 @ApiCommonResponses()
 @Controller('/blueprints')
 @UseInterceptors(ClassSerializerInterceptor)
 @ApiExcludeController()
+@RequireAuthentication()
 export class BlueprintController {
   constructor(
     private environmentRepository: EnvironmentRepository,
@@ -20,6 +22,7 @@ export class BlueprintController {
   ) {}
 
   @Get('/group-by-category')
+  @NoCustomerData('workflow blueprints novu publishes, grouped by category')
   async getGroupedBlueprints(): Promise<GroupedBlueprintResponse> {
     const prodEnvironmentId = await this.getProdEnvironmentId();
 
@@ -43,6 +46,7 @@ export class BlueprintController {
   }
 
   @Get('/:templateIdOrIdentifier')
+  @NoCustomerData('a workflow blueprint novu publishes')
   getBlueprintById(@Param('templateIdOrIdentifier') templateIdOrIdentifier: string): Promise<GetBlueprintResponse> {
     return this.getBlueprintUsecase.execute(
       GetBlueprintCommand.create({

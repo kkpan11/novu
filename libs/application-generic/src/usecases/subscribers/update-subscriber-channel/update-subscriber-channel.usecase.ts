@@ -1,20 +1,17 @@
-import { forwardRef, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, forwardRef, Inject, Injectable } from '@nestjs/common';
+import { IntegrationEntity, IntegrationRepository, SubscriberEntity, SubscriberRepository } from '@novu/dal';
+import { FeatureFlagsKeysEnum, IChannelSettings } from '@novu/shared';
+import {
+  assertSafeOutboundUrl,
+  normalizeOutboundHttpUrl,
+  resolvePublicAddresses,
+  SsrfBlockedError,
+} from '@novu/shared/utils/ssrf-url-validation';
 import { isEqual } from 'lodash';
-import {
-  IChannelSettings,
-  SubscriberRepository,
-  IntegrationRepository,
-  SubscriberEntity,
-  IntegrationEntity,
-} from '@novu/dal';
-
+import { buildSubscriberKey, InvalidateCacheService } from '../../../services';
+import { FeatureFlagsService } from '../../../services/feature-flags';
+import { SYSTEM_LIMITS } from '../../../services/resource-validator.service';
 import { UpdateSubscriberChannelCommand } from './update-subscriber-channel.command';
-import { ApiException } from '../../../utils/exceptions';
-import {
-  AnalyticsService,
-  buildSubscriberKey,
-  InvalidateCacheService,
-} from '../../../services';
 
 @Injectable()
 export class UpdateSubscriberChannel {
@@ -23,20 +20,16 @@ export class UpdateSubscriberChannel {
     private invalidateCache: InvalidateCacheService,
     private subscriberRepository: SubscriberRepository,
     private integrationRepository: IntegrationRepository,
-    @Inject(forwardRef(() => AnalyticsService))
-    private analyticsService: AnalyticsService
+    private featureFlagsService: FeatureFlagsService
   ) {}
 
   async execute(command: UpdateSubscriberChannelCommand) {
     const foundSubscriber =
       command.subscriber ??
-      (await this.subscriberRepository.findBySubscriberId(
-        command.environmentId,
-        command.subscriberId
-      ));
+      (await this.subscriberRepository.findBySubscriberId(command.environmentId, command.subscriberId));
 
     if (!foundSubscriber) {
-      throw new ApiException(`SubscriberId: ${command.subscriberId} not found`);
+      throw new BadRequestException(`SubscriberId: ${command.subscriberId} not found`);
     }
 
     const query: Partial<IntegrationEntity> & { _environmentId: string } = {
@@ -48,25 +41,24 @@ export class UpdateSubscriberChannel {
       query.identifier = command.integrationIdentifier;
     }
 
-    const foundIntegration = await this.integrationRepository.findOne(
-      query,
-      undefined,
-      {
-        query: { sort: { createdAt: -1 } },
-      }
-    );
+    const foundIntegration = await this.integrationRepository.findOne(query, undefined, {
+      query: { sort: { createdAt: -1 } },
+    });
 
     if (!foundIntegration) {
-      throw new ApiException(
+      throw new BadRequestException(
         `Subscribers environment (${command.environmentId}) do not have active ${command.providerId} integration.`
       );
     }
     const updatePayload = this.createUpdatePayload(command);
 
+    if (updatePayload.credentials?.webhookUrl) {
+      await this.assertSafeWebhookUrl(updatePayload.credentials.webhookUrl);
+    }
+
     const existingChannel = foundSubscriber?.channels?.find(
       (subscriberChannel) =>
-        subscriberChannel.providerId === command.providerId &&
-        subscriberChannel._integrationId === foundIntegration._id
+        subscriberChannel.providerId === command.providerId && subscriberChannel._integrationId === foundIntegration._id
     );
 
     if (existingChannel) {
@@ -75,27 +67,12 @@ export class UpdateSubscriberChannel {
         existingChannel,
         updatePayload,
         foundSubscriber,
-        command.isIdempotentOperation
+        command.isIdempotentOperation,
+        command.organizationId
       );
     } else {
-      await this.addChannelToSubscriber(
-        updatePayload,
-        foundIntegration,
-        command,
-        foundSubscriber
-      );
+      await this.addChannelToSubscriber(updatePayload, foundIntegration, command, foundSubscriber);
     }
-
-    this.analyticsService.mixpanelTrack(
-      'Set Subscriber Credentials - [Subscribers]',
-      '',
-      {
-        providerId: command.providerId,
-        _organization: command.organizationId,
-        oauthHandler: command.oauthHandler,
-        _subscriberId: foundSubscriber._id,
-      }
-    );
 
     return (await this.subscriberRepository.findBySubscriberId(
       command.environmentId,
@@ -111,6 +88,14 @@ export class UpdateSubscriberChannel {
   ) {
     updatePayload._integrationId = foundIntegration._id;
     updatePayload.providerId = command.providerId;
+
+    if (updatePayload.credentials?.deviceTokens?.length) {
+      await this.validateDeviceTokensLimit(
+        updatePayload.credentials.deviceTokens,
+        command.environmentId,
+        command.organizationId
+      );
+    }
 
     await this.invalidateCache.invalidateByKey({
       key: buildSubscriberKey({
@@ -134,12 +119,10 @@ export class UpdateSubscriberChannel {
     existingChannel: IChannelSettings,
     updatePayload: Partial<IChannelSettings>,
     foundSubscriber: SubscriberEntity,
-    isIdempotentOperation: boolean
+    isIdempotentOperation: boolean,
+    organizationId: string
   ) {
-    const equal = isEqual(
-      existingChannel.credentials,
-      updatePayload.credentials
-    );
+    const equal = isEqual(existingChannel.credentials, updatePayload.credentials);
 
     if (equal) {
       return;
@@ -149,16 +132,15 @@ export class UpdateSubscriberChannel {
 
     if (updatePayload.credentials?.deviceTokens) {
       if (isIdempotentOperation) {
-        deviceTokens = this.unionDeviceTokens(
-          [],
-          updatePayload.credentials.deviceTokens
-        );
+        deviceTokens = this.unionDeviceTokens([], updatePayload.credentials.deviceTokens);
       } else {
         deviceTokens = this.unionDeviceTokens(
           existingChannel.credentials.deviceTokens ?? [],
           updatePayload.credentials.deviceTokens
         );
       }
+
+      await this.validateDeviceTokensLimit(deviceTokens, environmentId, organizationId);
     }
 
     await this.invalidateCache.invalidateByKey({
@@ -168,11 +150,7 @@ export class UpdateSubscriberChannel {
       }),
     });
 
-    const mappedChannel: IChannelSettings = this.mapChannel(
-      updatePayload,
-      existingChannel,
-      deviceTokens
-    );
+    const mappedChannel: IChannelSettings = this.mapChannel(updatePayload, existingChannel, deviceTokens);
 
     await this.subscriberRepository.update(
       {
@@ -190,8 +168,7 @@ export class UpdateSubscriberChannel {
     deviceTokens: string[]
   ): IChannelSettings {
     return {
-      _integrationId:
-        updatePayload._integrationId || existingChannel._integrationId,
+      _integrationId: updatePayload._integrationId || existingChannel._integrationId,
       providerId: updatePayload.providerId || existingChannel.providerId,
       credentials: {
         ...existingChannel.credentials,
@@ -201,14 +178,61 @@ export class UpdateSubscriberChannel {
     };
   }
 
-  private unionDeviceTokens(
-    existingDeviceTokens: string[],
-    updateDeviceTokens: string[]
-  ): string[] {
-    // in order to not have breaking change we will support [] update
+  private unionDeviceTokens(existingDeviceTokens: string[], updateDeviceTokens: string[]): string[] {
     if (updateDeviceTokens?.length === 0) return [];
 
     return [...new Set([...existingDeviceTokens, ...updateDeviceTokens])];
+  }
+
+  private async validateDeviceTokensLimit(
+    deviceTokens: string[],
+    environmentId: string,
+    organizationId: string
+  ): Promise<void> {
+    const maxTokens = await this.featureFlagsService.getFlag({
+      key: FeatureFlagsKeysEnum.MAX_SUBSCRIBER_DEVICE_TOKENS_NUMBER,
+      environment: { _id: environmentId },
+      organization: { _id: organizationId },
+      defaultValue: SYSTEM_LIMITS.SUBSCRIBER_DEVICE_TOKENS,
+    });
+
+    if (deviceTokens.length > maxTokens) {
+      throw new BadRequestException({
+        message: `Device tokens limit exceeded. Maximum allowed tokens per subscriber channel is ${maxTokens}, but got ${deviceTokens.length} tokens.`,
+        currentCount: deviceTokens.length,
+        limit: maxTokens,
+      });
+    }
+  }
+
+  /**
+   * Subscriber chat webhook URLs are later POSTed to by the worker. Reject URLs that point at
+   * loopback / private / link-local (cloud metadata) targets up front, so a stored credential can't be
+   * used for SSRF from our infrastructure. Providers re-validate with DNS pinning at send time; this is
+   * the save-time gate. An unresolvable host is accepted (it may be created later) and re-checked then.
+   * Operators that need internal targets use `NOVU_SAFE_OUTBOUND_ALLOW`.
+   */
+  private async assertSafeWebhookUrl(rawUrl: string): Promise<void> {
+    const normalized = normalizeOutboundHttpUrl(rawUrl);
+
+    if (!normalized) {
+      throw new BadRequestException('credentials.webhookUrl must be a valid http(s) URL.');
+    }
+
+    try {
+      const parsed = assertSafeOutboundUrl(normalized);
+      await resolvePublicAddresses(parsed.hostname);
+    } catch (error) {
+      if (error instanceof SsrfBlockedError) {
+        if (error.reason === 'DNS_LOOKUP_FAILED') {
+          return;
+        }
+
+        throw new BadRequestException(`credentials.webhookUrl is not allowed: ${error.message}`);
+      }
+
+      throw error;
+    }
   }
 
   private createUpdatePayload(command: UpdateSubscriberChannelCommand) {
@@ -220,13 +244,8 @@ export class UpdateSubscriberChannel {
       if (command.credentials.webhookUrl != null && updatePayload.credentials) {
         updatePayload.credentials.webhookUrl = command.credentials.webhookUrl;
       }
-      if (
-        command.credentials.deviceTokens != null &&
-        updatePayload.credentials
-      ) {
-        updatePayload.credentials.deviceTokens = [
-          ...new Set([...command.credentials.deviceTokens]),
-        ];
+      if (command.credentials.deviceTokens != null && updatePayload.credentials) {
+        updatePayload.credentials.deviceTokens = [...new Set([...command.credentials.deviceTokens])];
       }
       if (command.credentials.channel != null && updatePayload.credentials) {
         updatePayload.credentials.channel = command.credentials.channel;

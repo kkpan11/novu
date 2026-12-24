@@ -1,0 +1,98 @@
+---
+title: 'useCounts'
+description: "Use the useCounts hook to fetch and subscribe to notification counts (total, unread, unseen) in your React Native application in real time."
+---
+
+
+The `useCounts` hook returns the number of notifications that match each filter you pass, such as unread, unseen, or high severity. This hook is useful for displaying notification badges and indicators in your application.
+
+## Hook parameters
+
+| Property | Type | Required | Description |
+| --- | --- | --- | --- |
+| `filters` | `NotificationFilter[]` | Yes | Array of filters. The hook returns one count for each filter. |
+| `realtime` | `boolean` | No | When `false`, turns off the count updates that come over the WebSocket. When omitted, the `<NovuProvider />` value (default `true`) is used. |
+| `onSuccess` | `(data: Count[]) => void` | No | Callback function called when counts are successfully fetched |
+| `onError` | `(error: NovuError) => void` | No | Callback function called when an error occurs |
+
+A `NotificationFilter` for counts can contain `read`, `seen`, `archived`, `snoozed`, `tags`, `data`, and `severity`.
+
+## Return value
+
+```typescript
+type Count = {
+  count: number;
+  filter: NotificationFilter;
+};
+
+type UseCountsResult = {
+  counts?: Count[];
+  error?: NovuError;
+  isLoading: boolean;
+  isFetching: boolean;
+  refetch: () => Promise<void>;
+};
+```
+
+`counts` has the same order as `filters`.
+
+## Example usage
+
+Here's how to use the `useCounts` hook to fetch and display notification counts:
+
+```tsx
+import { View, Text, ActivityIndicator } from 'react-native';
+import { useCounts } from '@novu/react-native';
+
+function NotificationBadge() {
+  const { counts, isLoading, error } = useCounts({
+    filters: [
+      { read: false }, // Unread notifications
+      { seen: false }, // Unseen notifications
+      {}, // All notifications
+    ],
+  });
+
+  if (isLoading) return <ActivityIndicator />;
+  if (error) return <Text>Error: {error.message}</Text>;
+
+  return (
+    <View>
+      <Text>Unread: {counts?.[0]?.count ?? 0}</Text>
+      <Text>Unseen: {counts?.[1]?.count ?? 0}</Text>
+      <Text>Total: {counts?.[2]?.count ?? 0}</Text>
+    </View>
+  );
+}
+```
+
+### With tags and severity
+
+Combine properties in one filter to count a narrower set of notifications:
+
+```tsx
+import { View, Text, ActivityIndicator } from 'react-native';
+import { SeverityLevelEnum, useCounts } from '@novu/react-native';
+
+function FilteredCounts() {
+  const { counts, isLoading } = useCounts({
+    filters: [
+      { read: false, tags: ['orders', 'billing'] }, // Unread with one of these tags
+      { read: false, severity: SeverityLevelEnum.HIGH }, // Unread with high severity
+    ],
+  });
+
+  if (isLoading) return <ActivityIndicator />;
+
+  return (
+    <View>
+      <Text>Orders and billing: {counts?.[0]?.count ?? 0}</Text>
+      <Text>High severity: {counts?.[1]?.count ?? 0}</Text>
+    </View>
+  );
+}
+```
+
+## Real-time count updates
+
+The counts update automatically when the state of a notification (read, seen, archived, snoozed) changes or when a new notification arrives. Call `refetch` to update them yourself, for example when you set `realtime` to `false`.

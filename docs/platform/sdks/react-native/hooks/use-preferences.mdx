@@ -1,0 +1,170 @@
+---
+title: 'usePreferences'
+description: "Use the usePreferences hook to fetch and update per-channel and per-workflow notification preferences for subscribers in your React Native app."
+---
+
+
+The `usePreferences` hook provides a way to fetch and manage notification preferences for the current subscriber. This includes both global preferences and workflow-specific preferences.
+
+## Hook parameters
+
+All parameters are optional.
+
+| Property | Type | Description |
+| --- | --- | --- |
+| `filter` | `{ tags?: string[]; severity?: SeverityLevelEnum \| SeverityLevelEnum[]; criticality?: WorkflowCriticalityEnum }` | Filter preferences by workflow tags, severity, and criticality. By default, the list has no critical workflows. |
+| `onSuccess` | `(data: Preference[]) => void` | Callback function called when preferences are successfully fetched |
+| `onError` | `(error: NovuError) => void` | Callback function called when an error occurs |
+
+## Return value
+
+| Property | Type | Description |
+| --- | --- | --- |
+| `preferences` | `Preference[] \| undefined` | Array of preference objects |
+| `error` | `NovuError \| undefined` | Error object if the request failed |
+| `isLoading` | `boolean` | True during the initial load |
+| `isFetching` | `boolean` | True while a request is in flight (initial load or refetch) |
+| `refetch` | `() => Promise<void>` | Function to manually trigger a refetch of the preferences |
+
+## Preference type
+
+| Property | Type | Description |
+| --- | --- | --- |
+| `level` | `PreferenceLevel` | `global` or `template` (one workflow) |
+| `enabled` | `boolean` | Whether notifications are enabled for this preference |
+| `channels` | `{ email?: boolean; sms?: boolean; in_app?: boolean; chat?: boolean; push?: boolean }` | Channel-specific preferences |
+| `workflow` | `Workflow \| undefined` | The workflow (`id`, `identifier`, `name`, `critical`, `tags`, `severity`). Not set on the global preference. |
+| `update` | `({ channels }) => Promise<{ data?: Preference; error?: NovuError }>` | Updates the channels you pass |
+
+## Example usage
+
+Here's how to use the `usePreferences` hook to display and manage notification preferences:
+
+```tsx
+import { type Preference, usePreferences } from '@novu/react-native';
+import { View, Text, Switch, ActivityIndicator, StyleSheet } from 'react-native';
+
+function PreferencesList() {
+  const { preferences, isLoading, error } = usePreferences();
+
+  if (isLoading) return <ActivityIndicator />;
+  if (error) return <Text>Error: {error.message}</Text>;
+
+  const updateChannel = async (preference: Preference, channel: string, enabled: boolean) => {
+    const { error } = await preference.update({ channels: { [channel]: enabled } });
+    if (error) {
+      console.error('Failed to update preference:', error);
+    }
+  };
+
+  return (
+    <View>
+      {preferences?.map((preference) => (
+        <View key={preference.workflow?.id ?? 'global'}>
+          <Text style={styles.heading}>{preference.workflow?.name ?? 'Global preferences'}</Text>
+
+          {Object.entries(preference.channels).map(([channel, enabled]) => (
+            <View key={channel} style={styles.row}>
+              <Text>{channel.replace('_', ' ')}</Text>
+              <Switch
+                value={enabled}
+                disabled={preference.workflow?.critical}
+                onValueChange={(value) => updateChannel(preference, channel, value)}
+              />
+            </View>
+          ))}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  heading: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    marginBottom: 10,
+  },
+  row: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 8,
+  },
+});
+```
+
+### With one channel
+
+You can show the preferences of one channel only:
+
+```tsx
+import { usePreferences } from '@novu/react-native';
+import { View, Text, Switch } from 'react-native';
+
+function EmailPreferences() {
+  const { preferences } = usePreferences();
+
+  const emailPreferences = preferences?.filter(
+    (preference) => preference.channels.email !== undefined
+  );
+
+  return (
+    <View>
+      <Text>Email preferences</Text>
+      {emailPreferences?.map((preference) => (
+        <View key={preference.workflow?.id ?? 'global'}>
+          <Text>{preference.workflow?.name ?? 'Global preferences'}</Text>
+          <Switch
+            value={preference.channels.email}
+            disabled={preference.workflow?.critical}
+            onValueChange={async (enabled) => {
+              await preference.update({ channels: { email: enabled } });
+            }}
+          />
+        </View>
+      ))}
+    </View>
+  );
+}
+```
+
+### With critical workflows
+
+Some workflows might be marked as critical, meaning they cannot be disabled. The hook leaves them out by default. To show them, set `criticality` to `WorkflowCriticalityEnum.ALL`:
+
+```tsx
+import { usePreferences, WorkflowCriticalityEnum } from '@novu/react-native';
+import { View, Text, Switch } from 'react-native';
+
+function CriticalPreferences() {
+  const { preferences } = usePreferences({
+    filter: { criticality: WorkflowCriticalityEnum.ALL },
+  });
+
+  return (
+    <View>
+      {preferences?.map((preference) => (
+        <View key={preference.workflow?.id ?? 'global'}>
+          <Text>{preference.workflow?.name ?? 'Global preferences'}</Text>
+          {preference.workflow?.critical ? (
+            <Text>Critical - Cannot be disabled</Text>
+          ) : (
+            <Switch
+              value={preference.channels.email}
+              onValueChange={async (enabled) => {
+                await preference.update({ channels: { email: enabled } });
+              }}
+            />
+          )}
+        </View>
+      ))}
+    </View>
+  );
+}
+```
+
+<Note>
+  Changes to preferences are automatically synchronized with the server and will affect future
+  notifications immediately.
+</Note>
