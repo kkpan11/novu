@@ -1,0 +1,188 @@
+---
+title: 'useNovu'
+description: "Use the useNovu hook to access the Novu client instance inside your React Native components for actions like marking notifications as read."
+---
+
+
+The `useNovu` hook provides access to the [Novu client instance](/platform/inbox/headless-mode) from anywhere in your React Native application. This hook must be used within a component that is wrapped by the `NovuProvider`.
+
+## Return Value
+
+The hook returns the `Novu` client instance itself, not an object that contains it:
+
+```typescript
+const novu: Novu = useNovu();
+```
+
+## Example Usage
+
+Here's how to use the `useNovu` hook to interact with the Novu client:
+
+```tsx
+import { useNovu } from '@novu/react-native';
+import { View, Button } from 'react-native';
+
+function NotificationActions() {
+  const novu = useNovu();
+
+  const markAllAsRead = async () => {
+    await novu.notifications.readAll();
+  };
+
+  const archiveAllRead = async () => {
+    await novu.notifications.archiveAllRead();
+  };
+
+  return (
+    <View>
+      <Button title="Mark All as Read" onPress={markAllAsRead} />
+      <Button title="Archive All Read" onPress={archiveAllRead} />
+    </View>
+  );
+}
+```
+
+### Sign out and sign in
+
+Follow your app's login with `signOut()` and `signIn()`. `signOut()` drops the session and cached data, and closes the WebSocket. With `tokenEndpoint` or `getToken`, `signIn()` asks your token route for a token at once. `isSignedOut` is `true` until the next `signIn()`.
+
+```tsx
+import { Button } from 'react-native';
+import { useNovu } from '@novu/react-native';
+
+function LogOutButton() {
+  const novu = useNovu();
+
+  const logOut = async () => {
+    await appLogOut();
+    await novu.signOut();
+  };
+
+  return <Button title="Log out" onPress={logOut} />;
+}
+```
+
+`appLogOut` stands for your app's own logout code. After the next user logs in, call `novu.signIn()`. Calls made while signed out fail with a `NovuError` whose `originalError` is a `SignedOutError`. See [Sign out and sign in](/platform/sdks/authenticate-subscribers#sign-out-and-sign-in).
+
+### Accessing Notification Methods
+
+The Novu client provides methods for managing notifications:
+
+```tsx
+import { View, Text, Button } from 'react-native';
+import { type Notification, useNovu } from '@novu/react-native';
+
+function NotificationItem({ notification }: { notification: Notification }) {
+  const novu = useNovu();
+
+  const markAsRead = async () => {
+    await novu.notifications.read({ notificationId: notification.id });
+  };
+
+  const archive = async () => {
+    await novu.notifications.archive({ notificationId: notification.id });
+  };
+
+  return (
+    <View>
+      <Text>{notification.body}</Text>
+      <Button title="Mark as Read" onPress={markAsRead} />
+      <Button title="Archive" onPress={archive} />
+    </View>
+  );
+}
+```
+
+### Updating single workflow's channel preferences
+
+Workflow's channel preferences can be updated using `novu.preferences.update` method.
+
+```tsx
+import { Button } from 'react-native';
+import { useNovu } from '@novu/react-native';
+
+function PreferencesManager() {
+  const novu = useNovu();
+
+  const updatePreferences = async () => {
+    await novu.preferences.update({
+      workflowId: 'workflow_id',
+      channels: {
+        email: false,
+        sms: true,
+      },
+    });
+  };
+
+  return <Button title="Update SinglePreferences" onPress={updatePreferences} />;
+}
+```
+
+### Updating multiple workflow's channel preferences
+
+Using `novu.preferences.bulkUpdate` method multiple workflow's channel preferences can be updated at once.
+
+```tsx
+import { Button } from 'react-native';
+import { useNovu } from "@novu/react-native";
+
+function UpdateMultiplePreferences() {
+  const novu = useNovu();
+
+  const updateBulkPreferences = async () => {
+    try {
+      await novu.preferences.bulkUpdate([
+      {
+        workflowId: "workflowId_1",
+        channels: {
+          email: true,
+          in_app: false,
+        },
+      },
+      {
+        workflowId: "workflowId_2",
+        channels: {
+          email: true,
+          in_app: false,
+        },
+      },
+    ]);
+    } catch (error) {
+      console.error("Failed to update preferences:", error);
+    }
+  };
+
+  return <Button title="Update Multiple Preferences" onPress={updateBulkPreferences} />;
+}
+```
+
+### Listening for new notifications 
+
+```tsx
+import { useEffect } from 'react';
+import { type Notification, useNovu } from '@novu/react-native';
+
+const NotificationToast = () => {
+  const novu = useNovu();
+
+  useEffect(() => {
+    const listener = ({ result: notification }: { result: Notification }) => {
+      // Show a toast notification
+    };
+
+    novu.on('notifications.notification_received', listener);
+
+    return () => {
+      novu.off('notifications.notification_received', listener);
+    };
+  }, [novu]);
+
+  return null;
+};
+```
+
+<Note>
+  The Novu client instance provides access to all the functionality available in the [Headless
+  API](/platform/inbox/headless-mode).
+</Note>
+

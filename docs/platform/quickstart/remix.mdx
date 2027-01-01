@@ -1,0 +1,305 @@
+---
+title: 'Remix In-App Notifications Quickstart - Novu Inbox'
+description: "Integrate Novu in-app notifications into your Remix application. Step-by-step setup from install through to sending your first notification to a subscriber."
+sidebarTitle: 'Remix'
+---
+
+
+Add real-time in-app notifications to Remix in under 10 minutes using the Novu Inbox component.
+
+<Prompt description="Add Novu Inbox to my Remix app" icon="sparkles" actions={["copy", "cursor"]}>
+# Add Novu Inbox to Remix App
+
+Install `@novu/react`. Add the `<Inbox />` component to your header, navbar, or sidebar.
+
+Latest docs: https://docs.novu.co/platform/quickstart/remix
+
+## Install
+
+```bash
+npm install @novu/react
+```
+
+## Component
+
+```tsx
+import { Inbox } from '@novu/react';
+
+export default function NotificationInbox() {
+  return (
+    <Inbox
+      applicationIdentifier="YOUR_APPLICATION_IDENTIFIER"
+      tokenEndpoint="/api/novu-token"
+    />
+  );
+}
+```
+
+## Sign users in with subscriber tokens
+
+Novu requires signed subscriber tokens in Production, so set them up now. The same code then works in Development and Production.
+
+1. On the backend, install `@novu/api` and add a `POST /api/novu-token` route. It answers `{ token }` for the signed-in user, created with `@novu/api` and the Novu secret key from `NOVU_SECRET_KEY` (never in browser code). For a body of `{}`, create a login token with `novu.subscribers.tokens.create({}, userId)`. For a body of `{ topicKey }` (sent by `<Subscription>`), create a topic grant with `novu.subscribers.tokens.create({ topic: topicKey }, userId)` once the app's own rule allows that user to subscribe, else answer 403. Answer 401 when nobody is signed in. Adapt this to the app's framework and auth:
+
+```ts
+import { Novu } from '@novu/api';
+
+const novu = new Novu({ secretKey: process.env.NOVU_SECRET_KEY });
+
+export async function POST(request: Request) {
+  const user = await getSignedInUser(request);
+  if (!user) {
+    return new Response(null, { status: 401 });
+  }
+
+  const { topicKey } = await request.json().catch(() => ({}));
+  if (topicKey) {
+    if (!(await canSubscribe(user, topicKey))) {
+      return new Response(null, { status: 403 });
+    }
+    const { result } = await novu.subscribers.tokens.create({ topic: topicKey }, user.id);
+
+    return Response.json({ token: result.token });
+  }
+
+  const { result } = await novu.subscribers.tokens.create({}, user.id);
+
+  return Response.json({ token: result.token });
+}
+```
+
+2. On the frontend, pass `tokenEndpoint="/api/novu-token"` to `<Inbox />`. The token says who the user is, so the Inbox takes no subscriber ID or hash.
+
+3. When the app's login changes without a page reload, call `signOut()` on logout and `signIn()` after a login or account switch (on `useNovu()` in React, or the `Novu` instance in `@novu/js`).
+
+Docs: https://docs.novu.co/platform/sdks/authenticate-subscribers
+
+## Appearance
+
+Extract design tokens from the host app (Tailwind config, CSS variables, theme objects) and apply them via the appearance prop. Only include values you extracted from the host design system - omit empty or placeholder appearance values.
+
+## Rules
+
+ALWAYS:
+
+- Detect the project's package manager and use it for installation
+- Extract design tokens and apply via the appearance prop
+- Place `<Inbox />` inline in existing UI - no new pages or wrappers
+- Follow Remix conventions for loaders and routing
+- Sign the user in through the `/api/novu-token` token route; pass no subscriber ID or hash
+
+NEVER:
+
+- Add empty appearance values or placeholder props
+- Create wrapper components or new pages just for the inbox
+- Add code comments
+- Introduce styles not in the host app
+
+## Verify Before Responding
+
+1. Is `@novu/react` installed with the project's package manager?
+2. Is `<Inbox />` placed inline in existing UI?
+3. Are design tokens extracted and applied?
+4. Does the backend route create the subscriber token, and does the Inbox get it from `/api/novu-token`?
+
+If any fails, revise.
+</Prompt>
+
+<Steps>
+  <Step>
+  ### Create a Novu account
+    [Create a Novu account](https://dashboard.novu.co/auth/sign-up) or [sign in](https://dashboard.novu.co/auth/sign-in) to access the Novu dashboard.
+  </Step>
+
+  <Step>
+  ### Create a Remix application
+    Run the following command to create a new Remix app:
+
+    ```package-install
+    npx create-remix@latest
+    ```
+
+  </Step>
+
+  <Step>
+  ### Install `@novu/react`
+  The [Novu React SDK](/platform/sdks/react) gives you access to the Inbox component.
+
+  Run the following command to install the SDK:
+  
+  ```package-install
+  npm install @novu/react
+  ```
+  </Step>
+
+  <Step>
+  ### Add the token route
+  The Inbox signs in with a <Tooltip tip="A short-lived token that your backend gets from Novu for the signed-in user. It proves who the user is.">subscriber token</Tooltip>. Install `@novu/api` for your server code:
+
+  ```package-install
+  npm install @novu/api
+  ```
+
+  On the Novu dashboard, click **API Keys**, and add the **Secret Key** to your `.env` file as `NOVU_SECRET_KEY`. Never send it to the browser.
+
+  Create a resource route that creates a token for the signed-in user:
+
+```ts app/routes/api.novu-token.ts
+import type { ActionFunctionArgs } from '@remix-run/node';
+import { Novu } from '@novu/api';
+import { getCurrentUser } from '~/auth.server';
+
+const novu = new Novu({ secretKey: process.env.NOVU_SECRET_KEY });
+
+export async function action({ request }: ActionFunctionArgs) {
+  const user = await getCurrentUser(request);
+  if (!user) {
+    return Response.json({ error: 'Not signed in' }, { status: 401 });
+  }
+
+  const { result } = await novu.subscribers.tokens.create({}, user.id);
+
+  return Response.json({ token: result.token });
+}
+```
+
+  `getCurrentUser` stands for your app's own sign-in code. The user's ID in your app becomes their <Tooltip tip="The subscriber ID is the unique identifier for the user in your application, typically the user's id in your database.">subscriber ID</Tooltip> in Novu. Novu creates the subscriber the first time the user signs in. For topics and organizations, see [Authenticate subscribers](/platform/sdks/authenticate-subscribers#add-the-token-route).
+  </Step>
+
+  <Step>
+  ### Create an Inbox component
+  In the `app` directory, create a `components/notification-center.tsx` file and use the [`<Inbox />`](/platform/inbox) component. Pass your <Tooltip tip="The application identifier is a unique identifier for your application. You can find it in the Novu Dashboard under the API keys page.">applicationIdentifier</Tooltip> and your token route as `tokenEndpoint`:
+
+```tsx app/components/notification-center.tsx
+import { Inbox } from '@novu/react';
+import { useNavigate } from '@remix-run/react';
+
+export function NotificationCenter() {
+  const navigate = useNavigate();
+
+  return (
+    <Inbox
+      applicationIdentifier="YOUR_APPLICATION_IDENTIFIER"
+      tokenEndpoint="/api/novu-token"
+      routerPush={(path: string) => navigate(path)}
+    />
+  );
+}
+```
+
+  <Note>
+  Explore the full `remix-inbox` example in the [Novu examples repository](https://github.com/novuhq/novu).
+</Note>
+
+  If you're signed in to your Novu account, then the <Tooltip tip="The application identifier is a unique identifier for your application. You can find it in the Novu Dashboard under the API keys page.">applicationIdentifier</Tooltip> is filled in automatically. Otherwise, in the Novu dashboard, click **API Keys**, and copy your unique Application Identifier.
+
+  Show the Inbox only to signed-in users. The token tells Novu who the user is, so you don't pass a subscriber ID.
+
+  </Step>
+
+  <Step>
+  ### Add the Inbox component to your layout
+    Now you can import the `NotificationCenter` component and add it to your app layout:
+    
+    ```tsx title="app/root.tsx"
+    import type { MetaFunction } from '@remix-run/node';
+    import { Links, LiveReload, Meta, Outlet, Scripts, ScrollRestoration } from '@remix-run/react';
+    import { NotificationCenter } from './components/notification-center';
+
+    export const meta: MetaFunction = () => {
+      return [
+        { title: "New Remix App" },
+        { name: "description", content: "Welcome to Remix!" },
+      ];
+    };
+
+    export default function App() {
+      return (
+        <html lang="en">
+          <head>
+            <Meta />
+            <Links />
+          </head>
+          <body>
+            <nav>
+              <NotificationCenter />
+            </nav>
+            <Outlet />
+            <ScrollRestoration />
+            <Scripts />
+            <LiveReload />
+          </body>
+        </html>
+      );
+    }
+    ```
+
+  </Step>
+
+  <Step>
+  ### Run Your Application
+    Start your development server:
+
+    ```package-install
+    npm run dev
+    ```
+    Sign in to your app. A bell icon appears in the navbar. Clicking it opens the notification inbox UI.
+
+    Currently, there are no notifications. Let’s trigger one!
+
+  </Step>
+
+  <Step>
+  ### Trigger your first notification
+
+In this step, you'll create a simple workflow to send your first notification via the Inbox component. Follow these steps to set up and trigger a workflow from your Novu dashboard.
+
+1. Go to your [Novu dashboard](https://dashboard.novu.co/auth/sign-in).
+2. In the sidebar, click **Workflows**.
+3. Click **Create Workflow**. Enter a name for your workflow (e.g., "Welcome Notification").
+4. Click **Create Workflow** to save it.
+5. Click the **Add Step** icon in the workflow editor and then select **In-App** as the step type.
+6. In the In-App template editor, enter the following:
+
+   - **Subject**: "Welcome to Novu"
+   - **Body**: "Hello, world! "
+
+7. Once you’ve added the subject and body, close the editor.
+8. Click **Trigger**.
+9. Enter the subscriber ID of the user you signed in as, and click **Test Workflow**.
+
+  </Step>
+
+<Step>
+###  View the notification in your app
+Go back to your React app, then click the bell icon.
+
+You should see the notification you just sent from Novu! 🎉
+
+</Step>
+
+</Steps>
+
+## Next steps
+
+<Columns cols={2}>
+  <Card title="Authenticate subscribers" icon="shield-check" href="/platform/sdks/authenticate-subscribers">
+    Switch organizations, subscribe to topics, and sign users out.
+  </Card>
+  <Card title="Styling" icon="palette" href="/inbox/react/styling">
+    Customize the look and feel of your Inbox to match your application's design.
+  </Card>
+  <Card
+    title="Inbox and preferences UI components"
+    icon="library"
+    href="/platform/inbox"
+  >
+    Explore our full-stack UI components libraries for building in-app notifications.
+  </Card>
+  <Card title="Build Workflow" icon="workflow" href="/platform/workflow">
+     Design and manage advanced notification workflows.
+  </Card>
+  <Card title="Multi Tenancy" icon="square-code" href="/platform/concepts/tenants">
+    Manage multiple tenants within an organization.
+  </Card>
+</Columns>

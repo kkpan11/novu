@@ -1,0 +1,111 @@
+---
+title: 'Prepare for Production'
+description: "Prepare your Novu Inbox for production by signing subscribers in with subscriber tokens, setting the right environment, and removing Novu branding."
+---
+
+Before deploying the Inbox UI to production, sign users in with subscriber tokens and configure the correct environment. You can also remove Novu's branding from your notifications.
+
+This ensures that your end users receive notifications safely, without exposure to unnecessary risks, and in a way that aligns with your product branding.
+
+## Secure your Inbox with subscriber tokens
+
+The browser knows your public `applicationIdentifier`, and anyone can guess a subscriber ID. A [subscriber token](/platform/sdks/authenticate-subscribers) proves who the user is. Your backend gets the token from Novu for the user who is signed in to your app, and the Inbox signs in with it.
+
+1. Add a token route to your backend. It finds the signed-in user from your app's own session and creates a token for them with your secret key:
+
+```ts title="app/api/novu-token/route.ts"
+import { Novu } from '@novu/api';
+
+const novu = new Novu({ secretKey: process.env.NOVU_SECRET_KEY });
+
+export async function POST() {
+  const user = await getCurrentUser(); // your app's auth
+  if (!user) {
+    return new Response(null, { status: 401 });
+  }
+
+  const { result } = await novu.subscribers.tokens.create({}, user.id);
+
+  return Response.json({ token: result.token });
+}
+```
+
+For other frameworks and server languages, organizations, and topics, see [Add the token route](/platform/sdks/authenticate-subscribers#add-the-token-route).
+
+2. Pass the route to the Inbox:
+
+```tsx
+<NovuProvider
+  applicationIdentifier="YOUR_APPLICATION_IDENTIFIER"
+  tokenEndpoint="/api/novu-token"
+>
+  <Inbox />
+</NovuProvider>
+```
+
+3. Deploy the route and the frontend together.
+
+## Require signed subscriber tokens
+
+Production environments created after subscriber tokens are turned on for your organization require signed subscriber tokens from the moment they exist, and you can't turn the requirement off. Their **Signed subscriber tokens** card on **API Keys** shows **Required**, with a **Copy setup prompt** button for your coding agent. If your Production environment is one of them, your Inbox must sign in with a token, and there is nothing to turn on.
+
+In an existing Production environment, turn the requirement on after your token route is deployed:
+
+1. Go to [API Keys](https://dashboard.novu.co/api-keys) and select the Production environment.
+2. In the **Signed subscriber tokens** card, check the status. **Ready** means every Inbox login of the last 30 days used a token. Select **View N clients** to see which clients still log in without one.
+3. Turn on **Require signed subscriber tokens**, and confirm.
+
+Novu then refuses every Inbox that signs in without a token. The change reaches every Novu server within about a minute. For the statuses, permissions, and the dashboard banner, see [The Require signed subscriber tokens setting](/platform/sdks/authenticate-subscribers#the-require-signed-subscriber-tokens-setting). If your app uses HMAC today, follow [Migrate from HMAC to subscriber tokens](/platform/sdks/authenticate-subscribers/migrate-from-hmac).
+
+### Inbox doesn't load: `subscriber_token_required`
+
+If the environment requires signed subscriber tokens and the Inbox signs in without one, the Inbox doesn't load. In a Development environment, the Inbox shows **Subscriber token required** with a **Set up a token route** link to this page. In Production, it shows **Can't load right now.** with **Try again**. The request to `/v1/inbox/session` answers `403` with the error `subscriber_token_required`, and the browser console shows:
+
+```text
+[Novu] Inbox session refused. This environment requires signed subscriber tokens, and this session has none. Pass tokenEndpoint (or getToken) to the Inbox so it gets a subscriber token from your backend, which creates it with the Novu secret key. How to set it up: https://docs.novu.co/platform/inbox/prepare-for-production
+```
+
+A valid `subscriberHash` doesn't help. To fix it:
+
+1. Add the token route. See [Add the token route](/platform/sdks/authenticate-subscribers#add-the-token-route).
+2. Pass `tokenEndpoint` or `getToken` to the Inbox instead of `subscriberId`. See [Connect the frontend](/platform/sdks/authenticate-subscribers#connect-the-frontend).
+3. Check that the route answers `{ "token": "..." }` for a signed-in user.
+
+For every other error, see [Errors](/platform/sdks/authenticate-subscribers#errors).
+
+## Set the correct environment
+
+Novu supports multiple environments, including development, production, and any custom environments you create.
+
+When preparing for deployment, choose the environment that will serve as your production environment and update your configuration accordingly:
+
+- Use the API keys for your selected production environment from the [API Keys](https://dashboard.novu.co/api-keys) page in your application.
+- Store keys in `.env` file or your server’s environment variables.
+- Confirm your `applicationIdentifier` matches your chosen production environment. Create subscriber tokens with the secret key of the same environment.
+
+- If using the EU region, add these two props to `<NovuProvider />` (or to `<Inbox />` when used without a provider):
+  - `backendUrl` with value **https://eu.api.novu.co**
+  - `socketUrl` with value **wss://eu.socket.novu.co**
+
+<div id="secure-your-inbox-with-hmac-encryption" />
+<div id="legacy-secure-your-inbox-with-hmac-encryption" />
+
+HMAC encryption (`subscriberHash` and `contextHash`) is deprecated. Its setup steps are in the [deprecated HMAC reference](/platform/sdks/authenticate-subscribers/migrate-from-hmac#deprecated-hmac-reference).
+
+## Remove Novu branding
+
+Users on a paid plan can remove the Novu branding from the Inbox UI and Emails.
+
+<Note>
+Novu branding appears on Inbox UI, emails and [agents](/agents) messages. It does not change the content of SMS, push, or chat messages.
+</Note>
+
+To remove the branding:
+
+1. Go to the [Novu Dashboard](https://dashboard.novu.co) and open the [Settings page](https://dashboard.novu.co/settings) directly, or click your organization name in the top-left of the sidebar to open it.
+2. Under the **Organization** tab, find the **Branding & Integrations** section.
+3. Enable the **Remove Novu branding** toggle.
+
+![Removing Novu branding](/images/inbox/novu-branding.png)
+
+If you see this toggle disabled, confirm that your organization is on a paid plan. This toggle is disabled on the free plan.

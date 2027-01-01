@@ -1,19 +1,45 @@
 import { Controller, Get } from '@nestjs/common';
+import { ApiExcludeController } from '@nestjs/swagger';
+import { NoCustomerData, RequirePermissions, SkipPermissionsCheck } from '@novu/application-generic';
+import { PermissionsEnum } from '@novu/shared';
+import { RequireAuthentication } from '../auth/framework/auth.decorator';
 import { ExternalApiAccessible } from '../auth/framework/external-api.decorator';
-import { UserAuthentication } from '../shared/framework/swagger/api.key.security';
 
 @Controller('/test-auth')
+@RequireAuthentication()
+@ApiExcludeController()
 export class TestApiAuthController {
   @ExternalApiAccessible()
-  @UserAuthentication()
   @Get('/user-route')
+  @NoCustomerData('a fixed true value')
   userRoute() {
     return true;
   }
 
-  @UserAuthentication()
   @Get('/user-api-inaccessible-route')
+  @NoCustomerData('a fixed true value')
   userInaccessibleRoute() {
+    return true;
+  }
+
+  @RequirePermissions(PermissionsEnum.INTEGRATION_WRITE, PermissionsEnum.WORKFLOW_WRITE)
+  @ExternalApiAccessible()
+  @Get('/permission-route')
+  @NoCustomerData('a fixed true value')
+  permissionRoute() {
+    return true;
+  }
+
+  @SkipPermissionsCheck()
+  @Get('/no-permission-route')
+  @NoCustomerData('a fixed true value')
+  noPermissionRoute() {
+    return true;
+  }
+
+  @Get('/all-permissions-route')
+  @NoCustomerData('a fixed true value')
+  allPermissionsRoute() {
     return true;
   }
 }

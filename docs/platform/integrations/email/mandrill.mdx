@@ -1,0 +1,80 @@
+---
+title: "Mandrill Email Integration with Novu"
+sidebarTitle: 'Mandrill'
+description: "Connect Mandrill (Mailchimp Transactional) to Novu to send transactional emails through workflows. Store your Mandrill API key and verified sender."
+---
+
+You can use the [Mandrill by Mailchimp](https://mandrillapp.com/) provider to send transactional emails to your customers using the Novu Platform with a single API.
+
+## Getting Started
+
+To use the Mandrill provider in the email channel, you will need to create a Mandrill account and add your API key to the Mandrill integration on the Novu platform.
+
+## Generating an API Key
+
+To generate a new API key in Mandrill, you can follow these steps:
+
+- [Sign up](https://login.mailchimp.com/signup/) or [Log in](https://login.mailchimp.com/) to your Mandrill account.
+- Navigate to the [Settings](https://mandrillapp.com/settings) of your account and look for the API Keys section at the bottom of the settings page.
+- Click on the **+ Add API Key** button to create an API key. Copy the generated key immediately and store it in a secure location. You won’t be able to see or copy the key once you finish generating it.
+
+## Adding a sending domain
+
+To get started, you’ll need to add the domain that you want to send messages from.
+
+- Navigate to the [Settings page](https://mandrillapp.com/settings/sending-domains) and choose Domains
+- Type a new domain in the domain input and click Add
+- Follow the instructions to [verify ownership](https://mailchimp.com/developer/transactional/docs/authentication-delivery/#authentication) of your sending domain and [update your DNS records](https://mailchimp.com/developer/transactional/docs/authentication-delivery/#configure-your-dns).
+
+## Creating the Mandrill integration with Novu
+
+<Steps>
+  <Step title="Open the Mandrill setup">
+    In the Novu dashboard, open the [Integration Store](https://dashboard.novu.co/integrations?utm_campaign=docs-mandrill) and click **Add provider**. Search for **Mandrill** and select it.
+
+    The panel connects the provider to the environment you are working in. Use the **Environment** selector at the top of the panel to pick a different one.
+  </Step>
+  <Step title="Create an API key for Novu">
+    Click **Open Mandrill settings**. In Mandrill, open **Settings**, then **SMTP & API Info**, and add an API key. Use the environment as its description, for example `Novu - Development`.
+
+    <Warning>
+      Leave test mode off for this key. A test key accepts messages but never delivers them.
+    </Warning>
+  </Step>
+  <Step title="Paste the API key">
+    Fill in the following fields:
+
+    - **API Key**: the key you created.
+    - **From email address**: an address on a sending domain you have verified in Mandrill, under **Settings** and **Domains**.
+    - **Sender name**: the name recipients see next to the From address.
+  </Step>
+  <Step title="Connect the provider">
+    Click **Connect provider**. Novu creates the integration in the selected environment and it is ready to send.
+
+    To change the integration name or identifier before connecting, open **Advanced settings**.
+  </Step>
+</Steps>
+
+<Frame>
+  <img src="/images/channels-and-providers/email/mandrill/connect-mandrill.png" alt="Connect Mandrill panel in the Novu dashboard with setup steps and credential fields" width="520" />
+</Frame>
+
+To check the credentials after you connect, open the integration and choose **Verify integration** from its menu.
+
+<Note>
+  After you connect, Novu stores the credentials encrypted and shows each secret as a mask. To change them later, use **Replace credentials** on the integration. See [Manage saved credentials](/platform/integrations#manage-saved-credentials).
+</Note>
+
+## Next Steps
+
+<Columns cols={2}>
+  <Card title="Configure bcc, cc, and reply-to" href="/platform/integrations/email#sending-email-overrides">
+    Learn how to configure bcc, cc, and reply-to for your email notifications using email overrides
+  </Card>
+  <Card title="Sending email attachments" href="/platform/integrations/email#sending-email-attachments">
+    Learn how to send attachments with email notifications
+  </Card>
+  <Card title="Use different email integration" href="/platform/integrations/email#sending-email-overrides">
+    Learn how to use different email provider integrations to be used to send emails
+  </Card>
+</Columns>

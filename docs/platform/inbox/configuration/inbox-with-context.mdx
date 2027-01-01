@@ -1,0 +1,238 @@
+---
+title: 'Scope the Inbox with contexts'
+sidebarTitle: 'Inbox with Context'
+description: "Scope Inbox notification feeds and subscriber preferences to specific tenants, workspaces, applications, or other contexts within your product."
+---
+
+Use [Contexts](/platform/concepts/contexts) to scope an `<Inbox />` instance to a specific tenant, workspace, application, or other boundary within your product.
+
+When you trigger a workflow with a context and initialize the Inbox with the matching context, the Inbox displays only notifications associated with that context.
+
+For example, in a multi-tenant application, a subscriber who belongs to multiple organizations can maintain separate notification feeds and preferences for each organization without having multiple subscriber records.
+
+<Note>
+  If you're new to contexts, see [Contexts](/platform/concepts/contexts) to learn how Novu creates, stores, and uses contexts during workflow execution.
+</Note>
+
+<Warning>
+  **The context used in a workflow trigger must match the `<Inbox />` context.**
+
+  An Inbox initialized without a `context` prop displays only notifications triggered without a context. If you trigger a workflow with a context but don't pass a matching context to the Inbox, the In-App step can report a successful execution while the notification doesn't appear in that Inbox session.
+</Warning>
+
+## How context works in the Inbox
+
+The Inbox filters notifications by context type and ID. Each entry in the context object resolves to a key, such as `tenant:engineering`. The Inbox displays notifications whose workflow trigger used the same set of context keys.
+
+The optional `data` object contains metadata for personalization. Novu stores this metadata on the context entity, but it doesn't affect notification filtering.
+
+The following table illustrates how Novu matches workflow and Inbox contexts:
+
+| Workflow context | Inbox context | Notification displayed? |
+| --- | --- | --- |
+| `{ "tenant": "engineering" }` | `{ "tenant": "engineering" }` | Yes |
+| `{ "tenant": { "id": "engineering", "data": { "name": "Engineering" } } }` | `{ "tenant": { "id": "engineering" } }` | Yes |
+| `{ "tenant": "engineering" }` | `{ "tenant": { "id": "engineering" } }` | Yes |
+| No context | No context | Yes |
+| No context | `{ "tenant": "engineering" }` | No |
+| `{ "tenant": "engineering" }` | `{ "tenant": "design" }` | No |
+| `{ "tenant": "engineering" }` | No context | No |
+| `{ "tenant": "engineering", "app": "billing" }` | `{ "tenant": "engineering" }` | No |
+| `{ "tenant": "engineering", "app": "billing" }` | `{ "tenant": "engineering", "app": "billing" }` | Yes |
+
+When you use multiple context types, the Inbox context must contain the same set of context types and IDs used in the workflow trigger. Matching only a subset of the context keys isn't sufficient.
+
+### Context creation during Inbox initialization
+
+You don't need to create contexts before you use them. When the Inbox asks for a context that doesn't exist yet, your token route creates it when it creates the [subscriber token](/platform/sdks/authenticate-subscribers). The browser can't create contexts or write context data.
+
+When your route sends context `data` with the token, Novu replaces the stored data, the same way a workflow trigger does. When it sends only the context ID, Novu keeps the stored data. See [Set context data](/platform/sdks/authenticate-subscribers#set-context-data).
+
+To update metadata for an existing context, you can also use one of the following methods:
+
+- The [Contexts API](/api-reference/contexts/context-schema).
+- The **Contexts** section of the Novu dashboard.
+- A server-side workflow trigger that includes the context's `data` object.
+
+You can view automatically created contexts in the **Contexts** section of the Novu dashboard.
+
+## Configure the Inbox with a context
+
+Pass the `context` prop to the `<Inbox />` component to scope notifications to a specific context. Pass only the context IDs. Your token route checks them and sets any context `data`.
+
+The following example initializes the Inbox with a tenant context:
+
+```tsx
+import { Inbox } from '@novu/react';
+
+<Inbox
+  applicationIdentifier="YOUR_APPLICATION_IDENTIFIER"
+  tokenEndpoint="/api/novu-token"
+  context={{ tenant: 'acme-corp' }}
+/>
+```
+
+`{ tenant: { id: 'acme-corp' } }` is the same context. Passing `data` in the `context` prop is a TypeScript error.
+
+When triggering a workflow, include the matching tenant context:
+
+![Context in trigger](/images/inbox/context-trigger.png)
+
+Notifications associated with the `acme-corp` tenant context appear in the Inbox.
+
+![Inbox with context](/images/inbox/context.png)
+
+To learn how to include contexts in workflow triggers using the Novu SDKs, see [Contexts](/platform/concepts/contexts).
+
+## Switch between contexts
+
+In applications where subscribers can switch between organizations, workspaces, or other scopes, update the Inbox context to reflect the subscriber's active context.
+
+For example, consider a project management application where a subscriber belongs to both the Engineering and Design workspaces.
+
+Create a reusable component that accepts the active workspace ID:
+
+```tsx
+import { Inbox } from '@novu/react';
+
+export function WorkspaceInbox({ workspaceId }: { workspaceId: string }) {
+  return (
+    <Inbox
+      applicationIdentifier="YOUR_APPLICATION_IDENTIFIER"
+      tokenEndpoint="/api/novu-token"
+      context={{ tenant: workspaceId }}
+    />
+  );
+}
+```
+
+Pass the active workspace ID when rendering the component:
+
+```tsx
+<WorkspaceInbox workspaceId={activeWorkspace.id} />
+```
+
+In this example, `activeWorkspace` represents the selected workspace in your application.
+
+When the subscriber switches from the Engineering workspace to the Design workspace, update `activeWorkspace.id`. The SDK asks your token route for a token for the new workspace, and the Inbox updates its notification feed to match the new context. In `@novu/js`, call `novu.changeContext()` instead.
+
+The subscriber stays the same across workspaces. Your token route decides who the subscriber is.
+
+<Warning>
+  Your token route must verify the subscriber's access to the requested workspace before it signs the context. If it answers `403`, the SDK signs out until the next context change or `signIn()`.
+
+  See [How to secure your context](#how-to-secure-your-context).
+</Warning>
+
+For more information about using contexts across organizations and workspaces, see [Multi-tenancy](/platform/concepts/tenants).
+
+## Context-specific notification preferences
+
+The `context` prop also determines the scope of the preferences displayed in the Inbox's Preferences view.
+
+Subscribers who belong to multiple organizations or workspaces can configure different notification preferences for the same workflow in each context.
+
+For example, a subscriber can enable email notifications for the **Task assigned** workflow in the Engineering workspace and disable them in the Design workspace.
+
+When the subscriber switches workspaces, the Preferences view reflects the preferences associated with the active context.
+
+Novu stores these preferences for each subscriber and context combination. Updating preferences in one context doesn't change the preferences stored for another.
+
+For more information, see [Context-specific preferences](/platform/concepts/preferences#context-specific-preferences).
+
+## How to secure your context
+
+The `context` prop is set on the client. Without additional security, a user could modify the context to attempt to access notifications associated with another organization or workspace. A subscriber token stops that: the token carries the context, and the browser can't change it.
+
+Your application is responsible for authenticating users and verifying their access to the requested context before it creates the token.
+
+### Sign the context into a subscriber token
+
+1. Pass only the context IDs to `NovuProvider` or `Inbox`, together with `tokenEndpoint` or `getToken`.
+2. The SDK sends the IDs to your token route: `{ "context": { "tenant": "acme-corp" } }`.
+3. Your route authenticates the user from your app's own session, and checks that the user may use every context ID in the request, not only `tenant`. It creates the token for the checked IDs, or answers `403`.
+4. Your route sets context `data` when it creates the token. The browser can't send `data`.
+
+```tsx title="components/Notifications.tsx"
+import { Inbox, NovuProvider } from '@novu/react';
+
+<NovuProvider
+  applicationIdentifier="YOUR_APPLICATION_IDENTIFIER"
+  tokenEndpoint="/api/novu-token"
+  context={{ tenant: 'acme-corp' }}
+>
+  <Inbox />
+</NovuProvider>
+```
+
+```ts title="app/api/novu-token/route.ts"
+const organization = await findOrganization(user, body.context.tenant);
+if (!organization) {
+  return Response.json({ error: 'Forbidden' }, { status: 403 });
+}
+
+const { result } = await novu.subscribers.tokens.create(
+  {
+    context: {
+      tenant: {
+        id: organization.id,
+        data: { name: organization.name, plan: organization.plan },
+      },
+    },
+  },
+  user.id
+);
+```
+
+Sending `data` replaces the context's stored data, the same way a trigger does. When the user switches organizations, change the `context` prop, or call `novu.changeContext()` in `@novu/js`. The SDK asks your route for a new token. For the full route, see [Switch organizations](/platform/sdks/authenticate-subscribers#switch-organizations) and [Set context data](/platform/sdks/authenticate-subscribers#set-context-data).
+
+<Important>
+  The token proves which context your route signed. Your backend must still determine which organizations, workspaces, or other contexts a subscriber can access.
+</Important>
+
+<div id="legacy-secure-your-context-with-contexthash" />
+
+### Deprecated: `contextHash`
+
+`contextHash` is deprecated. It works only in environments that don't require signed subscriber tokens. To move to tokens, follow [Migrate from HMAC to subscriber tokens](/platform/sdks/authenticate-subscribers/migrate-from-hmac). The hash setup is in the [deprecated HMAC reference](/platform/sdks/authenticate-subscribers/migrate-from-hmac#deprecated-hmac-reference).
+
+## Frequently asked questions
+
+<AccordionGroup>
+  <Accordion title="Why are in-app notifications sent successfully but not appearing in the Inbox?">
+    The Inbox filters notifications by context type and ID.
+
+    The In-App step can report a successful execution in the Activity Feed even if the notification belongs to a different context from the one configured in the Inbox.
+
+    To troubleshoot:
+
+    1. Check the context included in the workflow trigger.
+    2. Verify that the Inbox uses the same set of context types and IDs.
+    3. If you triggered the workflow without a context, initialize the Inbox without a `context` prop.
+    4. If the subscriber switched contexts, verify that the Inbox uses the updated context, and that your token route answered with a token for it.
+
+    See [How context works in the Inbox](#how-context-works-in-the-inbox) for examples of matching and non-matching contexts.
+  </Accordion>
+
+  <Accordion title="Does nested context data need to match between the workflow trigger and the Inbox?">
+    No. Notification filtering matches context types and IDs. The optional `data` object doesn't affect which notifications appear in the Inbox.
+
+    For example, an Inbox initialized with `{ tenant: { id: "engineering" } }` displays notifications triggered with `{ tenant: { id: "engineering", data: { name: "Engineering" } } }`.
+
+    You pass only context IDs to the Inbox. Your token route sets `data` when it creates the token.
+  </Accordion>
+
+  <Accordion title="Can the same subscriber have separate notification feeds across multiple contexts?">
+    Yes. Use the same subscriber ID and pass the corresponding context when triggering workflows and initializing the Inbox.
+
+    For example, a subscriber who belongs to multiple organizations can maintain a separate notification feed for each organization without having multiple subscriber records.
+  </Accordion>
+
+  <Accordion title="Do I need to create a context before initializing the Inbox?">
+    No. Your token route creates the context when it creates the subscriber token, if it doesn't already exist.
+
+    If the context exists and the route sends only its ID, Novu keeps its stored metadata.
+
+    See [Context creation during Inbox initialization](#context-creation-during-inbox-initialization).
+  </Accordion>
+</AccordionGroup>

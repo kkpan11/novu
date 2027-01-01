@@ -1,18 +1,17 @@
-import { ChannelTypeEnum, ICredentials } from '@novu/shared';
 import { BrevoEmailProvider } from '@novu/providers';
-import { BaseHandler } from './base.handler';
+import { ChannelTypeEnum, EmailProviderIdEnum, IConfigurations, ICredentials } from '@novu/shared';
+import { BaseEmailHandler } from './base.handler';
 
-export class SendinblueHandler extends BaseHandler {
+export class SendinblueHandler extends BaseEmailHandler {
   constructor() {
-    super('sendinblue', ChannelTypeEnum.EMAIL);
+    super(EmailProviderIdEnum.Sendinblue, ChannelTypeEnum.EMAIL);
   }
-  buildProvider(credentials: ICredentials, from?: string) {
-    const config: { apiKey: string; from: string; senderName: string } = {
+  buildProvider(credentials: ICredentials & IConfigurations, from?: string) {
+    this.provider = new BrevoEmailProvider({
       apiKey: credentials.apiKey as string,
       from: from as string,
       senderName: credentials.senderName as string,
-    };
-
-    this.provider = new BrevoEmailProvider(config);
+      webhookSecret: credentials.inboundWebhookSigningKey,
+    });
   }
 }

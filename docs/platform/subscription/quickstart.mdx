@@ -1,0 +1,123 @@
+---
+title: 'Setup the Subscription'
+description: "Integrate and render the Novu Subscription component in your React app to let users manage notification channel and workflow preferences."
+---
+
+
+<Note>
+  Subscription is avialable from v3.12.0 for the `@novu/nextjs`, `@novu/react` and `@novu/js` packages.
+</Note>
+
+This quickstart shows how to render the subscription UI in your app. The subscription UI lets users subscribe to topics, define conditions, and manage how they receive notifications.
+
+<Note>
+  To learn how to render custom UI for the Subscription preferences, refer to the [Headless hooks documentation](/platform/subscription/headless-hooks).
+</Note>
+
+The [`<Subscription />`](/platform/subscription/quickstart) component is designed to work within an existing Novu environment and uses the same provider and session context as the Inbox component.
+
+<Steps>
+  <Step>
+    ### Create a topic
+
+    Subscriptions are managed at the topic level. You can create a topic manually in the Novu Dashboard or via the API.
+    
+    However, you don't have to create it beforehand. If the topic key you provide to the component does not exist, Novu will automatically create it for you. A subscribe from the browser never renames an existing topic. Set topic names from your server.
+
+    Topics can represent any category of notifications. To learn more, see the [Topics documentation](/platform/concepts/topics).
+  </Step>
+
+  <Step>
+    ### Install `@novu/nextjs`
+
+    Install the latest version of `@novu/nextjs`. Earlier versions have no `tokenEndpoint`.
+
+    ```bash
+    npm install @novu/nextjs
+    ```
+
+  </Step>
+
+  <Step>
+    ### Initialize the Novu client
+
+    Wrap your app or the specific section where the subscription component would live with the `<NovuProvider>`. Configure the provider with your `applicationIdentifier` and a `tokenEndpoint`: the route on your backend that mints [subscriber tokens](/platform/sdks/authenticate-subscribers) for the signed-in user. To add the route, follow [Add the token route](/platform/sdks/authenticate-subscribers#add-the-token-route).
+
+    <Tabs>
+      <Tab title="Subscriber tokens">
+    ```tsx
+    import { NovuProvider } from '@novu/nextjs';
+
+    function App() {
+      return (
+        <NovuProvider applicationIdentifier="YOUR_APPLICATION_IDENTIFIER" tokenEndpoint="/api/novu-token">
+          {/* Application content */}
+        </NovuProvider>
+      );
+    }
+    ```
+      </Tab>
+      <Tab title="Subscriber ID (Development only)">
+    ```tsx
+    import { NovuProvider } from '@novu/nextjs';
+
+    function App() {
+      return (
+        <NovuProvider applicationIdentifier="YOUR_APPLICATION_IDENTIFIER" subscriber="YOUR_SUBSCRIBER_ID">
+          {/* Application content */}
+        </NovuProvider>
+      );
+    }
+    ```
+    Use this only to try the component in a Development environment. An environment that requires signed subscriber tokens refuses it. To move an existing app to tokens, see [Migrate from HMAC](/platform/sdks/authenticate-subscribers/migrate-from-hmac).
+      </Tab>
+    </Tabs>
+  </Step>
+
+  <Step>
+    ### Add the component
+
+    Place the [`<Subscription />`](/platform/subscription/quickstart) component inside the provider. You must pass the `topicKey`. 
+    
+    The `identifier` prop is optional, you only need to provide it if you intend to manage multiple distinct subscriptions for the same topic.
+    
+    ```tsx
+    import { NovuProvider, Subscription } from '@novu/nextjs';
+
+    function App() {
+      return (
+        <NovuProvider applicationIdentifier="YOUR_APPLICATION_IDENTIFIER" tokenEndpoint="/api/novu-token">
+          <Subscription
+            topicKey="project-123"
+            identifier="project-updates"
+          />
+        </NovuProvider>
+      );
+    }
+    ```
+  </Step>
+
+  <Step>
+    ### Let your token route decide who can subscribe
+
+    A click on **Subscribe** asks your token route for permission. The SDK sends `{ "topicKey": "project-123" }`. Your route checks that the signed-in user may join that topic, then answers with a topic grant: a short-lived token minted with `topic` instead of a login token. To refuse, answer 403. Topic grants need `@novu/api` 3.22.0 or later on your server.
+
+    Render `<Subscription />` only for topics the user may join. The check in your route stops anyone who calls it for another topic. See [Topic grants](/platform/subscription/manage-topic-subscriptions#subscribe-from-the-browser-with-subscriber-tokens) for the route code and for how to handle a refusal.
+  </Step>
+
+</Steps>
+
+## Next steps
+
+<Columns cols={2}>
+  <Card title="Manage topic subscriptions" icon="list-checks" href="/platform/subscription/manage-topic-subscriptions">
+    Create subscriptions via API, @novu/js, or @novu/react, including payload-based JSON Logic conditions.
+  </Card>
+  <Card title="Customize the UI" icon="blocks" href="/platform/subscription/customize-and-configure">
+    Customize and configure the Subscription component appearance and behavior.
+  </Card>
+  <Card
+    title="Overview" icon="code" href="/platform/subscription/overview">
+    Learn how Subscriptions work and explore the available components.
+  </Card>
+</Columns>

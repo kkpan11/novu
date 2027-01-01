@@ -1,15 +1,19 @@
-import { EnvironmentRepository, OrganizationRepository } from '@novu/dal';
-import { UserSession } from '@novu/testing';
-import { ApiRateLimitCategoryEnum, ApiServiceLevelEnum } from '@novu/shared';
-import { expect } from 'chai';
-import * as sinon from 'sinon';
 import { Test } from '@nestjs/testing';
 import { CacheService, MockCacheService } from '@novu/application-generic';
-import { GetApiRateLimitMaximum, GetApiRateLimitMaximumCommand } from './index';
+import { CommunityOrganizationRepository, EnvironmentRepository } from '@novu/dal';
+import {
+  ApiRateLimitCategoryEnum,
+  ApiRateLimitCategoryToFeatureName,
+  ApiServiceLevelEnum,
+  FeatureFlagsKeysEnum,
+  getFeatureForTierAsNumber,
+} from '@novu/shared';
+import { expect } from 'chai';
+import sinon from 'sinon';
 import { SharedModule } from '../../../shared/shared.module';
-import { GetApiRateLimitServiceMaximumConfig } from '../get-api-rate-limit-service-maximum-config';
 import { RateLimitingModule } from '../../rate-limiting.module';
 import { CUSTOM_API_SERVICE_LEVEL } from './get-api-rate-limit-maximum.dto';
+import { GetApiRateLimitMaximum, GetApiRateLimitMaximumCommand } from './index';
 
 const mockDefaultApiRateLimits = {
   [ApiServiceLevelEnum.FREE]: {
@@ -26,16 +30,15 @@ const mockDefaultApiRateLimits = {
 
 describe('GetApiRateLimitMaximum', async () => {
   let useCase: GetApiRateLimitMaximum;
-  let session: UserSession;
-  let organizationRepository: OrganizationRepository;
+  let organizationId: string;
+  let environmentId: string;
+  let organizationRepository: CommunityOrganizationRepository;
   let environmentRepository: EnvironmentRepository;
-  let getDefaultApiRateLimits: GetApiRateLimitServiceMaximumConfig;
 
   let findOneEnvironmentStub: sinon.SinonStub;
   let findOneOrganizationStub: sinon.SinonStub;
-  let defaultApiRateLimits: sinon.SinonStub;
 
-  beforeEach(async () => {
+  before(async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [SharedModule, RateLimitingModule],
       providers: [],
@@ -43,18 +46,20 @@ describe('GetApiRateLimitMaximum', async () => {
       .overrideProvider(CacheService)
       .useValue(MockCacheService.createClient())
       .compile();
-
-    session = new UserSession();
-    await session.initialize();
+    await moduleRef.init(); // Trigger OnModuleInit
 
     useCase = moduleRef.get<GetApiRateLimitMaximum>(GetApiRateLimitMaximum);
-    organizationRepository = moduleRef.get<OrganizationRepository>(OrganizationRepository);
+    organizationRepository = moduleRef.get<CommunityOrganizationRepository>(CommunityOrganizationRepository);
     environmentRepository = moduleRef.get<EnvironmentRepository>(EnvironmentRepository);
-    getDefaultApiRateLimits = moduleRef.get<GetApiRateLimitServiceMaximumConfig>(GetApiRateLimitServiceMaximumConfig);
+  });
+
+  beforeEach(() => {
+    // The repositories are stubbed. New ids for each test keep the cached answers apart.
+    organizationId = EnvironmentRepository.createObjectId();
+    environmentId = EnvironmentRepository.createObjectId();
 
     findOneEnvironmentStub = sinon.stub(environmentRepository, 'findOne');
-    findOneOrganizationStub = sinon.stub(organizationRepository, 'findOne');
-    defaultApiRateLimits = sinon.stub(getDefaultApiRateLimits, 'default').value(mockDefaultApiRateLimits);
+    findOneOrganizationStub = sinon.stub(organizationRepository, 'findById');
   });
 
   afterEach(() => {
@@ -68,14 +73,14 @@ describe('GetApiRateLimitMaximum', async () => {
     try {
       await useCase.execute(
         GetApiRateLimitMaximumCommand.create({
-          organizationId: session.organization._id,
-          environmentId: session.environment._id,
+          organizationId,
+          environmentId,
           apiRateLimitCategory: ApiRateLimitCategoryEnum.GLOBAL,
         })
       );
       throw new Error('Should not reach here');
     } catch (e) {
-      expect(e.message).to.equal(`Environment id: ${session.environment._id} not found`);
+      expect(e.message).to.equal(`Environment id: ${environmentId} not found`);
     }
   });
 
@@ -94,8 +99,8 @@ describe('GetApiRateLimitMaximum', async () => {
     it('should return api rate limit for the category set on environment', async () => {
       const [rateLimit] = await useCase.execute(
         GetApiRateLimitMaximumCommand.create({
-          organizationId: session.organization._id,
-          environmentId: session.environment._id,
+          organizationId,
+          environmentId,
           apiRateLimitCategory: mockApiRateLimitCategory,
         })
       );
@@ -106,8 +111,8 @@ describe('GetApiRateLimitMaximum', async () => {
     it('should return api service level of CUSTOM', async () => {
       const [, apiServiceLevel] = await useCase.execute(
         GetApiRateLimitMaximumCommand.create({
-          organizationId: session.organization._id,
-          environmentId: session.environment._id,
+          organizationId,
+          environmentId,
           apiRateLimitCategory: mockApiRateLimitCategory,
         })
       );
@@ -135,12 +140,15 @@ describe('GetApiRateLimitMaximum', async () => {
       });
 
       it('should return default api rate limit for the organizations apiServiceLevel when apiServiceLevel IS set on organization', async () => {
-        const defaultApiRateLimit = mockDefaultApiRateLimits[mockApiServiceLevel][mockApiRateLimitCategory];
-
+        const defaultApiRateLimit = getFeatureForTierAsNumber(
+          ApiRateLimitCategoryToFeatureName[mockApiRateLimitCategory],
+          mockApiServiceLevel,
+          false
+        );
         const [rateLimit] = await useCase.execute(
           GetApiRateLimitMaximumCommand.create({
-            organizationId: session.organization._id,
-            environmentId: session.environment._id,
+            organizationId,
+            environmentId,
             apiRateLimitCategory: mockApiRateLimitCategory,
           })
         );
@@ -149,12 +157,10 @@ describe('GetApiRateLimitMaximum', async () => {
       });
 
       it('should return the api service level set on organization when apiServiceLevel IS set on organization', async () => {
-        const mockApiServiceLevel = ApiServiceLevelEnum.FREE;
-
         const [, apiServiceLevel] = await useCase.execute(
           GetApiRateLimitMaximumCommand.create({
-            organizationId: session.organization._id,
-            environmentId: session.environment._id,
+            organizationId,
+            environmentId,
             apiRateLimitCategory: mockApiRateLimitCategory,
           })
         );
@@ -171,12 +177,16 @@ describe('GetApiRateLimitMaximum', async () => {
       });
 
       it('should return default api rate limit for the UNLIMITED service level when apiServiceLevel IS NOT set on organization', async () => {
-        const defaultApiRateLimit = mockDefaultApiRateLimits[ApiServiceLevelEnum.UNLIMITED][mockApiRateLimitCategory];
+        const defaultApiRateLimit = getFeatureForTierAsNumber(
+          ApiRateLimitCategoryToFeatureName[mockApiRateLimitCategory],
+          ApiServiceLevelEnum.UNLIMITED,
+          false
+        );
 
         const [rateLimit] = await useCase.execute(
           GetApiRateLimitMaximumCommand.create({
-            organizationId: session.organization._id,
-            environmentId: session.environment._id,
+            organizationId,
+            environmentId,
             apiRateLimitCategory: mockApiRateLimitCategory,
           })
         );
@@ -189,8 +199,8 @@ describe('GetApiRateLimitMaximum', async () => {
 
         const [, apiServiceLevel] = await useCase.execute(
           GetApiRateLimitMaximumCommand.create({
-            organizationId: session.organization._id,
-            environmentId: session.environment._id,
+            organizationId,
+            environmentId,
             apiRateLimitCategory: mockApiRateLimitCategory,
           })
         );
@@ -205,14 +215,14 @@ describe('GetApiRateLimitMaximum', async () => {
       try {
         await useCase.execute(
           GetApiRateLimitMaximumCommand.create({
-            organizationId: session.organization._id,
-            environmentId: session.environment._id,
+            organizationId,
+            environmentId,
             apiRateLimitCategory: mockApiRateLimitCategory,
           })
         );
         throw new Error('Should not reach here');
       } catch (e) {
-        expect(e.message).to.equal(`Organization id: ${session.organization._id} not found`);
+        expect(e.message).to.equal(`Organization id: ${organizationId} not found`);
       }
     });
   });

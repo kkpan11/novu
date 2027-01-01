@@ -1,12 +1,12 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
-import { OrganizationRepository } from '@novu/dal';
-
-import { ApiException } from '../../utils/exceptions';
+import { CommunityOrganizationRepository } from '@novu/dal';
+import type { i18n } from 'i18next';
 import {
   CompileTemplate,
   CompileTemplateBase,
-  CompileTemplateCommand,
+  CompileTemplateContext,
+  HandlebarsDisabledException,
 } from '../compile-template';
 import { CompileStepTemplateCommand } from './compile-step-template.command';
 
@@ -14,57 +14,36 @@ import { CompileStepTemplateCommand } from './compile-step-template.command';
 export class CompileStepTemplate extends CompileTemplateBase {
   constructor(
     private compileTemplate: CompileTemplate,
-    protected organizationRepository: OrganizationRepository,
+    protected communityOrganizationRepository: CommunityOrganizationRepository,
     protected moduleRef: ModuleRef
   ) {
-    super(organizationRepository, moduleRef);
+    super(communityOrganizationRepository, moduleRef);
   }
 
   public async execute(
     command: CompileStepTemplateCommand,
-    initiateTranslations?: (
-      environmentId: string,
-      organizationId,
-      locale: string
-    ) => Promise<void>
+    // we need i18nInstance outside the command on order to avoid command serialization on it.
+    i18nInstance?: i18n
   ) {
-    const organization = await this.getOrganization(command.organizationId);
-
-    let i18nInstance;
-    if (initiateTranslations) {
-      i18nInstance = await initiateTranslations(
-        command.environmentId,
-        command.organizationId,
-        command.locale ||
-          command.payload.subscriber?.locale ||
-          organization.defaultLocale
-      );
-    }
+    const context: CompileTemplateContext = { organizationId: command.organizationId, source: command.source };
+    await this.compileTemplate.assertAllowed(context);
 
     const payload = command.payload || {};
 
     let content = '';
 
-    let title: string | undefined = undefined;
+    let title: string | undefined;
 
     try {
-      content = await this.compileStepTemplate(
-        command.content,
-        payload,
-        i18nInstance
-      );
+      content = await this.compileStepTemplate(command.content, payload, context, i18nInstance);
 
       if (command.title) {
-        title = await this.compileStepTemplate(
-          command.title,
-          payload,
-          i18nInstance
-        );
+        title = await this.compileStepTemplate(command.title, payload, context, i18nInstance);
       }
-    } catch (e: any) {
-      throw new ApiException(
-        e?.message || `Compile step content failed to generate`
-      );
+    } catch (e: unknown) {
+      if (e instanceof HandlebarsDisabledException) throw e;
+      const message = e instanceof Error ? e.message : undefined;
+      throw new BadRequestException(message || `Compile step content failed to generate`);
     }
 
     return { content, title };
@@ -72,15 +51,19 @@ export class CompileStepTemplate extends CompileTemplateBase {
 
   private async compileStepTemplate(
     content: string,
-    payload: any,
-    i18nInstance?: any
+    payload: Record<string, unknown>,
+    context: CompileTemplateContext,
+    i18nInstance?: i18n
   ): Promise<string> {
-    return await this.compileTemplate.execute({
-      i18next: i18nInstance,
-      template: content as string,
-      data: {
-        ...payload,
+    return await this.compileTemplate.execute(
+      {
+        context,
+        template: content as string,
+        data: {
+          ...payload,
+        },
       },
-    });
+      i18nInstance
+    );
   }
 }

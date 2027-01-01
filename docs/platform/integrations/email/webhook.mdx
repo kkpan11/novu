@@ -1,0 +1,114 @@
+---
+title: "Email Webhook Email Integration with Novu"
+sidebarTitle: "Email Webhook"
+description: "Connect an email webhook provider to Novu to deliver transactional emails through your own HTTP endpoint using a webhook URL and HMAC secret."
+---
+
+Email Webhook lets Novu hand each email payload to an HTTP endpoint you control. Instead of calling a built-in ESP SDK, Novu `POST`s the rendered message to your **Endpoint URL** and signs the body with your signing secret.
+
+Use this when you want Novu workflows and templates, but delivery goes through an internal service or a provider that is not listed in the Integration Store.
+
+## Creating an Email Webhook integration with Novu
+
+<Steps>
+  <Step title="Open the Email Webhook setup">
+    In the Novu dashboard, open the [Integration Store](https://dashboard.novu.co/integrations?utm_campaign=docs-email-webhook) and click **Add provider**. Search for **Email Webhook** and select it.
+
+    The panel connects the provider to the environment you are working in. Use the **Environment** selector at the top of the panel to pick a different one.
+  </Step>
+  <Step title="Set up an endpoint for Novu">
+    Build an HTTPS endpoint that accepts a `POST` request with a JSON body. Novu sends each email to it with the recipient, sender, subject, HTML, and text, and signs the body in the `X-Novu-Signature` header. Your server delivers the email and answers with a `2xx` status. See [Request format](#request-format).
+  </Step>
+  <Step title="Enter the endpoint and sender">
+    Fill in the following fields:
+
+    - **Endpoint URL**: the URL Novu posts to, for example `https://api.acme.com/novu/email`.
+    - **Signing secret**: the secret Novu signs each request with. Paste your own, or click **Generate a secret** and copy the value to your server.
+    - **From email address** and **Sender name**: the sender Novu passes to your endpoint.
+
+    Under **More options**, **Secret encoding** sets how Novu interprets the signing secret. It defaults to **Text**. See [Signing secret encoding](#signing-secret-encoding).
+  </Step>
+  <Step title="Send a test request">
+    Click **Send test request**. Novu sends your endpoint one sample request, signed like a real one, so you can confirm that the endpoint is reachable and that your signature check passes. Nothing is saved at this point.
+  </Step>
+  <Step title="Connect the provider">
+    Click **Connect provider**. Novu creates the integration in the selected environment and it is ready to send.
+
+    To change the integration name or identifier before connecting, open **Advanced settings**.
+  </Step>
+</Steps>
+
+<Frame>
+  <img src="/images/channels-and-providers/email/webhook/connect-email-webhook.png" alt="Connect Email Webhook panel in the Novu dashboard with endpoint, signing secret, and sender fields" width="520" />
+</Frame>
+
+<Note>
+  After you connect, Novu shows the signing secret as a mask. Copy it to your server before you connect, or generate a new one later with **Replace credentials**. See [Manage saved credentials](/platform/integrations#manage-saved-credentials).
+</Note>
+
+## Request format
+
+For each email, Novu sends a `POST` request to your endpoint URL with:
+
+- `Content-Type: application/json`
+- `X-Novu-Signature: <hmac-sha256-hex>` of the raw JSON body, using your signing secret
+
+Verify the signature before processing the payload. Reject requests that do not match.
+
+The JSON body contains the rendered email Novu prepared for the subscriber. Keys use camelCase:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | `string` | Novu message ID for this email. |
+| `to` | `string[]` | Recipient email addresses, including any `to` addresses added through email overrides. |
+| `from` | `string` | Sender email address. |
+| `senderName` | `string` | Sender display name. |
+| `subject` | `string` | Rendered subject line. |
+| `html` | `string` | Rendered HTML body. |
+| `text` | `string` | Plain text body. Present only when set through email overrides. |
+| `cc` | `string[]` | CC addresses. Empty array when not set. |
+| `bcc` | `string[]` | BCC addresses. Empty array when not set. |
+| `replyTo` | `string` | Reply-to address, when configured. |
+| `attachments` | `object[]` | Attachments passed in the trigger payload, when present. |
+| `headers` | `object` | Custom email headers from email overrides. Empty object when not set. |
+| `customData` | `object` | Custom data from email overrides. Empty object when not set. |
+| `notificationDetails` | `object` | Contains `transactionId`, `workflowIdentifier`, and `subscriberId` for the trigger that produced this email. |
+| `payloadDetails` | `object` | Step details and the variables Novu used to render the email, including the trigger payload. |
+
+Fields with no value are omitted from the JSON body. To confirm the exact shape for your workflows, trigger a test email to an endpoint that logs the raw request body.
+
+If your endpoint fails, Novu retries the request up to 3 times. See [Delivery retries](/platform/developer/delivery-retries) for details.
+
+### Signing secret encoding
+
+By default, Novu interprets your **Signing secret** as plain **Text** (UTF-8 bytes) when computing the HMAC. If the system that verifies the signature holds the key as binary material, for example an AWS KMS imported key, set **Secret encoding** to match how the key is stored so both sides sign with the same bytes. Changing the encoding in the dashboard clears a secret you are entering, because a secret written for one encoding reads as a different key in another.
+
+| Encoding | How the key is interpreted |
+| --- | --- |
+| `Text` (default) | The key value is used as raw UTF-8 text. Existing integrations keep signing exactly as before. |
+| `Base-64` | The key value is Base-64 decoded to raw bytes before signing. |
+| `HEX` | The key value is hexadecimal decoded to raw bytes before signing. |
+
+The encoding only changes how the stored key is decoded into signing bytes; the resulting `X-Novu-Signature` is still a hex-encoded HMAC-SHA256 of the raw request body.
+
+<Note>
+  Leave this set to `Text` unless your verification side requires binary key material. Changing the encoding on an existing integration changes the signatures Novu produces.
+</Note>
+
+<Note>
+  Email Webhook is marked beta in Novu. Treat it as a custom delivery bridge and monitor your endpoint health.
+</Note>
+
+## Next Steps
+
+<Columns cols={2}>
+  <Card title="Configure bcc, cc, and reply-to" href="/platform/integrations/email#sending-email-overrides">
+    Learn how to configure bcc, cc, and reply-to for your email notifications using email overrides
+  </Card>
+  <Card title="Sending email attachments" href="/platform/integrations/email#sending-email-attachments">
+    Learn how to send attachments with email notifications
+  </Card>
+  <Card title="Use different email integration" href="/platform/integrations/email#sending-email-overrides">
+    Learn how to use different email provider integrations to be used to send emails
+  </Card>
+</Columns>

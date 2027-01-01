@@ -1,0 +1,54 @@
+---
+title: "Adding Email Channel Email Integration with Novu"
+sidebarTitle: "Adding Email Channel"
+description: "Add an email channel provider in Novu to send transactional emails through workflows. Covers selecting a provider, storing credentials, and testing delivery."
+---
+
+The Email channel enables you to send email notifications to users for events like password resets, onboarding, or system alerts.
+
+<Steps>
+  <Step title="Enable Email Channel in Novu Dashboard">
+
+<Note>
+  By default, the Email channel is enabled and configured with Novu's default provider. If it is
+  disabled, notifications sent to this channel will not be processed.
+</Note>
+
+1. Go to the Novu Dashboard and click **Integration Store** on the left sidebar.
+2. Click **Add provider**, or **Add email provider** next to the Email channel.
+3. Select the email provider you want to use.
+4. Check the **Environment** at the top of the panel and change it if you want to connect the provider to a different one.
+5. Follow the setup steps for the provider and add its credentials:
+   - **From email address**: Displayed as the sender of the email (ensure compliance with local regulations)
+   - **Sender name**: The name that will be used to send the email
+   - Provider-specific credentials such as an API key, access key, username, or password
+6. Click **Send test email**, where the provider supports it, to try the credentials before you save them.
+7. (Optional) Open **Advanced settings** to change the name and identifier, or to add [integration conditions](/platform/integrations/integration-conditions) if this provider should only send when those rules match.
+8. Click **Connect provider**.
+
+</Step>
+
+<Step title="Setup workflow with email channel in Novu Dashboard">
+    
+    1. Go to the Novu Dashboard and click **"Workflows"** on the left sidebar.
+    2. Click the **"Add a Workflow"** button.
+    3. Add a step and select **"Email"** as the channel.
+    4. Configure the email content, such as subject, message body, and any dynamic variables.
+
+</Step>
+
+<Step title="Add a workflow trigger to your backend">
+Novu's server-side SDKs make integrating Novu's REST APIs straightforward, letting you focus on implementing workflows without dealing with repetitive code.
+
+<Card title="Server-side SDKs" icon="code" href="/platform/sdks/server" />
+  </Step>
+
+<Step title="Test and Verify Email Channel">
+Ensure your configuration is working by sending a test notification.
+
+1. Go to the Novu Dashboard, navigate to the "Workflows" section, and locate your configured workflow.
+    2. Click **"Test Workflow"** and provide sample data (e.g., user ID, email address).
+    3. Verify the email delivery in the Novu Logs or your email provider dashboard.
+
+</Step>
+</Steps>

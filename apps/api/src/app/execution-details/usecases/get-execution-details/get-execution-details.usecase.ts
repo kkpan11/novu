@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { buildSubscriberKey, CachedResponse, isMissingEntity } from '@novu/application-generic';
 import { ExecutionDetailsEntity, ExecutionDetailsRepository, SubscriberEntity, SubscriberRepository } from '@novu/dal';
-import { buildSubscriberKey, CachedEntity } from '@novu/application-generic';
 import { GetExecutionDetailsCommand } from './get-execution-details.command';
 
 @Injectable()
@@ -19,19 +19,26 @@ export class GetExecutionDetails {
       throw new NotFoundException(`Subscriber not found for id ${command.subscriberId}`);
     }
 
-    return this.executionDetailsRepository.find({
+    const executionDetails = await this.executionDetailsRepository.find({
       _notificationId: command.notificationId,
       _environmentId: command.environmentId,
       _subscriberId: subscriber?._id,
     });
+
+    if (command.includeRawTraces) {
+      return executionDetails;
+    }
+
+    return executionDetails.map(({ raw: _raw, ...executionDetail }) => executionDetail as ExecutionDetailsEntity);
   }
 
-  @CachedEntity({
+  @CachedResponse({
     builder: (command: { subscriberId: string; _environmentId: string }) =>
       buildSubscriberKey({
         _environmentId: command._environmentId,
         subscriberId: command.subscriberId,
       }),
+    options: { skipSaveToCache: isMissingEntity },
   })
   private async fetchSubscriber({
     subscriberId,
